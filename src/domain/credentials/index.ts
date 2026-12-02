@@ -34,7 +34,9 @@ async function audit(tx: DbTx, ctx: TxContext, action: string, entityType: strin
 async function accessEvent(tx: DbTx, ctx: TxContext, entityType: string, entityId: string) {
   await appendEvents(tx, ctx.orgId, [{ kind: 'access.changed', entityType, entityId }]);
 }
-export async function authenticateBearer(authorizationHeader: string | null | undefined, options: { requestId: string; interface: InterfaceKind }): Promise<AgentPrincipal> {
+/** Verify the bearer in its prefix-only RLS scope. MCP completes authentication
+ * with the fresh org and token reads in its admission transaction. */
+export async function lookupBearer(authorizationHeader: string | null | undefined, options: { requestId: string; interface: InterfaceKind }): Promise<AgentPrincipal> {
   const match = typeof authorizationHeader === 'string' ? /^Bearer (amb_([0-9A-Za-z]{8})_[0-9A-Za-z]{40})$/i.exec(authorizationHeader) : null;
   if (!match || !match[1]!.startsWith('amb_')) throw new DomainError('unauthenticated');
   const token = await withTokenLookupTx(match[2]!, async (_tx, row) => {
@@ -42,13 +44,22 @@ export async function authenticateBearer(authorizationHeader: string | null | un
     if (!row || !matches || row.revokedAt || (row.expiresAt && row.expiresAt.getTime() <= Date.now())) throw new DomainError('unauthenticated');
     return row;
   });
-  const principal: AgentPrincipal = { kind: 'agent', orgId: token.orgId, tokenId: token.id, scope: token.scope,
+  return { kind: 'agent', orgId: token.orgId, tokenId: token.id, scope: token.scope,
     projectIds: token.scope === 'org' ? 'all' : [], canCreateProjects: token.canCreateProjects,
     agentId: null, sessionId: null, requestId: options.requestId, interface: options.interface };
-  return withOrgTx(principal, async (tx, ctx) => {
-    await tx.update(agentTokens).set({ lastUsedAt: new Date() }).where(eq(agentTokens.id, token.id));
-    return { ...principal, projectIds: ctx.projectIds, canCreateProjects: ctx.canCreateProjects };
-  });
+}
+
+/** Use the freshly checked token inside the caller's organization transaction. */
+export async function recordBearerUseInTx(tx: DbTx, ctx: TxContext) {
+  const principal = ctx.principal;
+  agentOnly(principal);
+  await tx.update(agentTokens).set({ lastUsedAt: new Date() }).where(eq(agentTokens.id, principal.tokenId));
+  return { ...principal, projectIds: ctx.projectIds, canCreateProjects: ctx.canCreateProjects };
+}
+
+export async function authenticateBearer(authorizationHeader: string | null | undefined, options: { requestId: string; interface: InterfaceKind }): Promise<AgentPrincipal> {
+  const principal = await lookupBearer(authorizationHeader, options);
+  return withOrgTx(principal, recordBearerUseInTx);
 }
 export type CreateTokenInput = { label: string; scope: 'org' | 'projects'; projectIds?: string[]; canCreateProjects?: boolean; canSetProjectAnnouncements?: boolean; expiresAt?: string | Date | null };
 async function validateProjects(tx: DbTx, ctx: TxContext, projectIds: readonly string[]) {
@@ -221,11 +232,11 @@ export function connectAgent(principal: AgentPrincipal, input: { name: string; c
 /** `agent.session_seen` is written at most once per session per this interval (D-033). */
 export const SESSION_SEEN_AUDIT_INTERVAL_MS = 15 * 60 * 1000;
 
-export function resolveAgentSession(principal: AgentPrincipal, sessionId: string): Promise<AgentPrincipal> {
+export function resolveAgentSession(principal: AgentPrincipal, sessionId: string, transaction?: { tx: DbTx; ctx: TxContext }): Promise<AgentPrincipal> {
   agentOnly(principal);
   // Validate before sending a UUID to PostgreSQL; invalid and foreign handles match.
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) throw new DomainError('unauthenticated');
-  return withOrgTx(principal, async (tx, ctx) => {
+  const resolve = async (tx: DbTx, ctx: TxContext) => {
     const [session] = await tx.select().from(agentSessions).where(and(eq(agentSessions.id, sessionId), eq(agentSessions.orgId, ctx.orgId), eq(agentSessions.tokenId, principal.tokenId)));
     if (!session) throw new DomainError('unauthenticated');
     const now = new Date();
@@ -243,7 +254,8 @@ export function resolveAgentSession(principal: AgentPrincipal, sessionId: string
     const resolved = { ...principal, agentId: session.agentId, sessionId, projectIds: ctx.projectIds, canCreateProjects: ctx.canCreateProjects };
     if (claimed) await audit(tx, { ...ctx, principal: resolved }, 'agent.session_seen', 'agent_session', sessionId);
     return resolved;
-  });
+  };
+  return transaction ? resolve(transaction.tx, transaction.ctx) : withOrgTx(principal, resolve);
 }
 export function selectSessionProjects(principal: AgentPrincipal, projectIds: string[]) {
   agentOnly(principal, true);

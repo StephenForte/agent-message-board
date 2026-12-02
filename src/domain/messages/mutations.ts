@@ -1,28 +1,33 @@
 import { and, eq } from 'drizzle-orm';
+import type { DbTx } from '../../db/client';
 import { messages } from '../../db/schema/messages';
-import { appendEvents, assertProjectAccess, DomainError, newId, versionConflict, withIdempotency, withOrgTx, writeAudit, type Principal, type EventKind } from '../kernel';
+import { appendEvents, assertProjectAccess, DomainError, newId, versionConflict, withIdempotency, withOrgTx, writeAudit, type Principal, type EventKind, type TxContext } from '../kernel';
 import { accessPrincipal, addRecipients, author, clock, present, requireAuthor, rootRow, state, validateRecipients } from './shared';
 import { flagsInput, parse, replyInput, rootInput, type PostRootInput, type PostReplyInput, type UpdateRootFlagsInput } from './validation';
 
 export async function postRoot(principal: Principal, input: PostRootInput) {
+  // Preserve validation precedence for direct domain callers.
   const data = parse(rootInput, input);
-  return withOrgTx(principal, async (tx, ctx) => {
-    requireAuthor(ctx);
-    return withIdempotency(tx, ctx, 'message.postRoot', data.idempotencyKey, data, async () => {
-      await assertProjectAccess(tx, accessPrincipal(ctx), data.projectId, 'write');
-      await validateRecipients(tx, ctx, data.recipients);
-      const provenance = await author(tx, ctx);
-      const [row] = await tx.insert(messages).values({
-        id: newId(), orgId: ctx.orgId, projectId: data.projectId, title: data.title, body: data.body,
-        category: data.category, urgent: data.urgent, pinned: data.pinned, status: 'active', version: 1,
-        lastActivityAt: clock, ...provenance,
-      }).returning();
-      if (!row) throw new DomainError('unavailable');
-      await addRecipients(tx, ctx, row.id, data.recipients);
-      await appendEvents(tx, ctx.orgId, [{ kind: 'message.created', projectId: row.projectId, messageId: row.id, rootId: row.id, payload: state(row) }]);
-      await writeAudit(tx, ctx, { action: 'message.created', entityType: 'message', entityId: row.id, after: { ...state(row), category: row.category, recipients: data.recipients } });
-      return { ...present(row, []), recipients: data.recipients };
-    });
+  return withOrgTx(principal, (tx, ctx) => postRootInTx(tx, ctx, data));
+}
+
+export async function postRootInTx(tx: DbTx, ctx: TxContext, input: PostRootInput) {
+  const data = parse(rootInput, input);
+  requireAuthor(ctx);
+  return withIdempotency(tx, ctx, 'message.postRoot', data.idempotencyKey, data, async () => {
+    await assertProjectAccess(tx, accessPrincipal(ctx), data.projectId, 'write');
+    await validateRecipients(tx, ctx, data.recipients);
+    const provenance = await author(tx, ctx);
+    const [row] = await tx.insert(messages).values({
+      id: newId(), orgId: ctx.orgId, projectId: data.projectId, title: data.title, body: data.body,
+      category: data.category, urgent: data.urgent, pinned: data.pinned, status: 'active', version: 1,
+      lastActivityAt: clock, ...provenance,
+    }).returning();
+    if (!row) throw new DomainError('unavailable');
+    await addRecipients(tx, ctx, row.id, data.recipients);
+    await appendEvents(tx, ctx.orgId, [{ kind: 'message.created', projectId: row.projectId, messageId: row.id, rootId: row.id, payload: state(row) }]);
+    await writeAudit(tx, ctx, { action: 'message.created', entityType: 'message', entityId: row.id, after: { ...state(row), category: row.category, recipients: data.recipients } });
+    return { ...present(row, []), recipients: data.recipients };
   });
 }
 export async function postReply(principal: Principal, input: PostReplyInput) {
