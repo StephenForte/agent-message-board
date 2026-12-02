@@ -1,3 +1,4 @@
+import pg from 'pg';
 import { randomBytes } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -243,5 +244,112 @@ describe('stateless MCP route on the real non-superuser database', () => {
     const f = await fixture();
     const invalid = `amb_${f.token.prefix}_${randomBytes(20).toString('hex')}`;
     expect((await call(invalid, 'list_projects', { session_id: f.session_id })).response.status).toBe(401);
+  });
+});
+
+describe('MCP admission', () => {
+  it('uses three transactions for every successful tool call', async () => {
+    const f = await fixture();
+    const query = vi.spyOn(pg.Client.prototype, 'query');
+    async function measured(name: string, args: Record<string, unknown>) {
+      query.mockClear();
+      const result = await call(f.secret, name, args);
+      expect(result.response.status, name).toBe(200);
+      expect(code(result), name).toBeUndefined();
+      const isBegin = (q: string | { text: string }) => /^begin\b/i.test(typeof q === 'string' ? q : q.text);
+      const begins = query.mock.calls.filter(([statement]) => isBegin(statement));
+      expect(begins.length, name).toBe(3);
+      return result.result.structuredContent;
+    }
+    const { sessionId: session_id } = await measured('connect_agent', { name: 'meter' });
+    await measured('list_projects', { session_id });
+    await measured('create_project', { session_id, name: 'Meter', slug: 'meter', idempotency_key: newId() });
+    await measured('check_board', { session_id, project_id: f.projectId });
+    const { id: root_id } = await measured('post_message', { session_id, project_id: f.projectId, title: 'Meter', body: 'body', idempotency_key: newId() });
+    await measured('list_messages', { session_id, project_id: f.projectId, filters: {} });
+    await measured('get_thread', { session_id, root_id });
+    await measured('reply_message', { session_id, root_id, body: 'Reply', idempotency_key: newId() });
+    await measured('update_message', { session_id, root_id, urgent: true, expected_version: 1, idempotency_key: newId() });
+  });
+
+  it('commits charged slots for unknown and foreign sessions, malformed arguments and tool refusals', async () => {
+    const f = await fixture();
+    const other = await fixture();
+    async function count() {
+      const { rows } = await admin.pool.query("select sum(count)::int as used from rate_limit_windows where token_id=$1 and bucket='read'", [f.token.id]);
+      return Number(rows[0].used);
+    }
+    let used = await count();
+    for (const [tool, args, expected] of [
+      ['list_projects', { session_id: newId() }, 'unauthenticated'],
+      ['list_projects', { session_id: other.session_id }, 'unauthenticated'],
+      ['list_projects', { include_archived: 'invalid' }, 'validation_failed'],
+      ['get_thread', { root_id: newId() }, 'forbidden_or_not_found'],
+    ] as const) {
+      expect(code(await f.call(tool, args))).toBe(expected);
+      expect(await count()).toBe(++used);
+    }
+  });
+
+  it('updates only token use and the counter on a rate-limited call', async () => {
+    const f = await fixture();
+    const old = new Date(0);
+    await admin.pool.query('update agent_tokens set last_used_at=$2 where id=$1', [f.token.id, old]);
+    const activity = async () => (await admin.pool.query(
+      `select s.last_seen_at, s.last_seen_audited_at, a.last_seen_at as agent_seen, a.updated_at,
+        (select count(*) from audit_records where session_id=s.id and action='agent.session_seen') as audits
+       from agent_sessions s join agents a on a.id=s.agent_id where s.id=$1`, [f.session_id])).rows[0];
+    const before = await activity();
+    // Cover a clock-minute boundary without sleeping; this token belongs only to this test.
+    await admin.pool.query(`insert into rate_limit_windows(org_id,token_id,bucket,window_start,count)
+      select $1,$2,'read',date_trunc('minute',clock_timestamp()) + n * interval '1 minute',120
+      from generate_series(0,1) as n on conflict(org_id,token_id,bucket,window_start) do update set count=120`, [f.orgId, f.token.id]);
+    expect(code(await f.call('list_projects'))).toBe('rate_limited');
+    expect(await activity()).toEqual(before);
+    const token = await admin.db.select().from(agentTokens).where(eq(agentTokens.id, f.token.id));
+    expect(token[0]!.lastUsedAt!.getTime()).toBeGreaterThan(old.getTime());
+    const charged = await admin.pool.query('select max(count) as maximum from rate_limit_windows where token_id=$1', [f.token.id]);
+    expect(charged.rows[0].maximum).toBe(121);
+  });
+
+  it('records token use without charging quota when the transport rejects the request', async () => {
+    const f = await fixture();
+    await admin.db.update(agentTokens).set({ lastUsedAt: null }).where(eq(agentTokens.id, f.token.id));
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_projects', arguments: { session_id: f.session_id } } });
+    const response = await POST(request(f.secret, body, { accept: 'text/plain' }));
+    expect(response.status).toBe(406);
+    const [token] = await admin.db.select().from(agentTokens).where(eq(agentTokens.id, f.token.id));
+    expect(token!.lastUsedAt).toBeInstanceOf(Date);
+    const counter = await admin.pool.query('select sum(count)::int as used from rate_limit_windows where token_id=$1', [f.token.id]);
+    expect(counter.rows[0].used).toBe(1);
+  });
+
+  it('rechecks the token in tool work if revocation follows the admission freshness read', async () => {
+    const f = await fixture();
+    const recordUse = credentials.recordBearerUseInTx;
+    vi.spyOn(credentials, 'recordBearerUseInTx').mockImplementationOnce(async (tx, ctx) => {
+      await revokeToken(f.owner, f.token.id);
+      return recordUse(tx, ctx);
+    });
+    const denied = await f.call('list_projects');
+    expect(denied.response.status).toBe(200);
+    expect(code(denied)).toBe('unauthenticated');
+    const usage = await admin.pool.query('select sum(count)::int as used from rate_limit_windows where token_id=$1', [f.token.id]);
+    expect(usage.rows[0].used).toBe(2);
+  });
+
+  it('rejects a token revoked between bearer lookup and admission before charging quota', async () => {
+    const f = await fixture();
+    const lookup = credentials.lookupBearer;
+    vi.spyOn(credentials, 'lookupBearer').mockImplementationOnce(async (...args) => {
+      const verified = await lookup(...args);
+      await revokeToken(f.owner, f.token.id);
+      return verified;
+    });
+    const denied = await f.call('list_projects');
+    expect(denied.response.status).toBe(401);
+    expect(code(denied)).toBe('unauthenticated');
+    const usage = await admin.pool.query('select sum(count)::int as used from rate_limit_windows where token_id=$1', [f.token.id]);
+    expect(usage.rows[0].used).toBe(1); // Only the fixture's connect_agent.
   });
 });

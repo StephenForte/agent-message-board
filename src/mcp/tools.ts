@@ -2,11 +2,11 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { checkBoard, renderBoardMarkdown } from '../domain/briefing';
-import { connectAgent, resolveAgentSession, resolveTargetProjects } from '../domain/credentials';
-import { DomainError, type AgentPrincipal } from '../domain/kernel';
-import { getThread, listThreads, postReply, postRoot, updateRootFlags } from '../domain/messages';
+import { connectAgent, recordBearerUseInTx, resolveAgentSession, resolveTargetProjectsInTx } from '../domain/credentials';
+import { DomainError, withOrgTx, type AgentPrincipal } from '../domain/kernel';
+import { getThread, listThreadsInTx, postReply, postRootInTx, updateRootFlags } from '../domain/messages';
 import { createProject, listProjects } from '../domain/projects';
-import { checkRateLimit } from '../domain/ratelimit';
+import { checkRateLimitInTx } from '../domain/ratelimit';
 import { createLogger } from '../lib/log';
 import { AGENT_INSTRUCTIONS } from './instructions';
 import { errorResult, jsonResult, renderMarkdown } from './results';
@@ -23,18 +23,42 @@ const descriptions: Record<ToolName, string> = {
   reply_message: 'Reply to a thread. Required: session_id, root_id, body, idempotency_key.',
   update_message: 'Set flags, archive or restore. Required: session_id, root_id, expected_version, idempotency_key.',
 };
-async function execute(principal: AgentPrincipal, name: ToolName, input: unknown): Promise<CallToolResult> {
-  await checkRateLimit(principal, ['post_message', 'reply_message', 'update_message', 'create_project'].includes(name) ? 'write' : 'read');
-  if (name === 'create_project') await checkRateLimit(principal, 'create_project');
-  // Validate here, rather than in McpServer, to keep validation errors structured and private.
-  const parsed = schemas[name].safeParse(input);
-  if (!parsed.success) throw new DomainError('validation_failed');
-  if (name === 'connect_agent') {
-    const a = schemas.connect_agent.parse(input);
-    return jsonResult({ ...await connectAgent(principal, { name: a.name, clientLabel: a.client_label }), instructions: AGENT_INSTRUCTIONS });
-  }
-  const p = await resolveAgentSession(principal, (parsed.data as { session_id: string }).session_id);
+export async function admitTool(principal: AgentPrincipal, name: ToolName, input: unknown,
+  recordUse: boolean, authenticationFailed: (error: unknown) => void): Promise<AgentPrincipal> {
+  let authenticated = false;
+  const outcome = await withOrgTx(principal, async (tx, ctx) => {
+    const fresh = recordUse ? await recordBearerUseInTx(tx, ctx) : principal;
+    authenticated = true;
+    const bucket = ['post_message', 'reply_message', 'update_message', 'create_project'].includes(name) ? 'write' : 'read';
+    const refusal = await checkRateLimitInTx(tx, fresh, bucket);
+    if (refusal) return { error: refusal };
+    if (name === 'create_project') {
+      const createRefusal = await checkRateLimitInTx(tx, fresh, 'create_project');
+      if (createRefusal) return { error: createRefusal };
+    }
+    const parsed = schemas[name].safeParse(input);
+    if (!parsed.success) return { error: new DomainError('validation_failed') };
+    if (!('session_id' in parsed.data)) return { principal: fresh };
+    const sessionId = parsed.data.session_id;
+    // Isolate database errors during activity updates so quota and last-use still commit.
+    try {
+      const resolved = await tx.transaction((savepoint) => resolveAgentSession(fresh, sessionId, { tx: savepoint, ctx }));
+      return { principal: resolved };
+    } catch (error) { return { error }; }
+  }).catch((error: unknown) => {
+    if (recordUse && !authenticated) authenticationFailed(error);
+    throw error;
+  });
+  if ('error' in outcome) throw outcome.error;
+  return outcome.principal;
+}
+
+async function execute(p: AgentPrincipal, name: ToolName, input: unknown): Promise<CallToolResult> {
   switch (name) {
+    case 'connect_agent': {
+      const a = schemas.connect_agent.parse(input);
+      return jsonResult({ ...await connectAgent(p, { name: a.name, clientLabel: a.client_label }), instructions: AGENT_INSTRUCTIONS });
+    }
     case 'list_projects': {
       const a = schemas.list_projects.parse(input);
       return jsonResult({ projects: await listProjects(p, { includeArchived: a.include_archived }) });
@@ -51,12 +75,14 @@ async function execute(principal: AgentPrincipal, name: ToolName, input: unknown
     }
     case 'list_messages': {
       const a = schemas.list_messages.parse(input);
-      const projects = await resolveTargetProjects(p, { projectId: a.project_id, mode: 'read' });
-      const f = a.filters;
-      const result = await listThreads(p, { projectIds: projects.map((project) => project.id), status: f.status,
-        category: f.category, urgent: f.urgent, pinned: f.pinned, authorAgentId: f.author_agent_id,
-        authorUserId: f.author_user_id, recipientAgentId: f.recipient_agent_id, query: a.query,
-        sort: a.sort, limit: a.limit, cursor: a.cursor });
+      const result = await withOrgTx(p, async (tx, ctx) => {
+        const projects = await resolveTargetProjectsInTx(tx, ctx, { projectId: a.project_id, mode: 'read' });
+        const f = a.filters;
+        return listThreadsInTx(tx, ctx, { projectIds: projects.map((project) => project.id), status: f.status,
+          category: f.category, urgent: f.urgent, pinned: f.pinned, authorAgentId: f.author_agent_id,
+          authorUserId: f.author_user_id, recipientAgentId: f.recipient_agent_id, query: a.query,
+          sort: a.sort, limit: a.limit, cursor: a.cursor });
+      });
       return a.format === 'markdown' ? { content: [{ type: 'text', text: renderMarkdown(name, result) }] } : jsonResult(result);
     }
     case 'get_thread': {
@@ -66,9 +92,12 @@ async function execute(principal: AgentPrincipal, name: ToolName, input: unknown
     }
     case 'post_message': {
       const a = schemas.post_message.parse(input);
-      const targets = await resolveTargetProjects(p, { projectId: a.project_id, mode: 'write' });
-      return jsonResult(await postRoot(p, { projectId: targets[0]!.id, title: a.title, body: a.body,
-        category: a.category, recipients: a.recipients, urgent: a.urgent, pinned: a.pinned, idempotencyKey: a.idempotency_key }));
+      const posted = await withOrgTx(p, async (tx, ctx) => {
+        const targets = await resolveTargetProjectsInTx(tx, ctx, { projectId: a.project_id, mode: 'write' });
+        return postRootInTx(tx, ctx, { projectId: targets[0]!.id, title: a.title, body: a.body,
+          category: a.category, recipients: a.recipients, urgent: a.urgent, pinned: a.pinned, idempotencyKey: a.idempotency_key });
+      });
+      return jsonResult(posted);
     }
     case 'reply_message': {
       const a = schemas.reply_message.parse(input);
@@ -84,7 +113,8 @@ async function execute(principal: AgentPrincipal, name: ToolName, input: unknown
   }
 }
 /** All request state is owned by this invocation and captured by its handlers. */
-export function createMcpServer(principal: AgentPrincipal, tokenPrefix: string): Server {
+export function createMcpServer(principal: AgentPrincipal, tokenPrefix: string,
+  admit: (name: ToolName, input: unknown) => Promise<AgentPrincipal>): Server {
   const server = new Server({ name: 'agent-message-board', version: '0.1.0' }, { capabilities: { tools: {} }, instructions: AGENT_INSTRUCTIONS });
   const log = createLogger();
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolNames.map((name) => ({
@@ -97,7 +127,9 @@ export function createMcpServer(principal: AgentPrincipal, tokenPrefix: string):
     let outcome = 'ok';
     try {
       if (!known) throw new DomainError('validation_failed');
-      return await execute(principal, request.params.name as ToolName, request.params.arguments ?? {});
+      const name = request.params.name as ToolName;
+      const input = request.params.arguments ?? {};
+      return await execute(await admit(name, input), name, input);
     } catch (error) {
       outcome = error instanceof DomainError ? error.code : 'unavailable';
       return errorResult(error);
