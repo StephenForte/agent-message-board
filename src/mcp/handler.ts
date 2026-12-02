@@ -34,6 +34,14 @@ async function readBody(request: Request): Promise<unknown> {
 }
 export async function handleMcpRequest(request: Request): Promise<Response> {
   const id = requestId(request.headers.get('x-request-id'));
+  // This stateless endpoint does not offer a standalone SSE stream.
+  if (request.method === 'GET') {
+    return new Response(null, {
+      status: 405,
+      headers: { Allow: 'POST, DELETE', 'Cache-Control': 'no-store', 'x-request-id': id },
+    });
+  }
+
   const authorization = request.headers.get('authorization');
   const authFailure = (error: unknown) => failure(error, error instanceof DomainError && error.code === 'unauthenticated' ? 401
     : error instanceof DomainError && error.code === 'org_suspended' ? 403 : 503, id);
