@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { connectionOwner } from '../../../connect/guard';
 import { checkBoard, renderBoardMarkdown } from '../../../../../domain/briefing';
-import { getProjectBySlug } from '../../../../../domain/projects';
+import { requestProjectBySlug } from '../load-project';
 import { Markdown } from '../../../../../components/markdown/Markdown';
 import { briefingFailure } from './failure';
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,7 @@ export default async function BriefingPage({ params, searchParams }: {
   let board: Awaited<ReturnType<typeof checkBoard>> | undefined;
   let failure;
   try {
-    project = await getProjectBySlug(owner, slug);
+    project = await requestProjectBySlug(owner, slug);
     board = await checkBoard(owner, { projectIds: [project.id], ...(continuation ? { continuation } : {}) });
   } catch (error) { failure = briefingFailure(error); }
   if (failure || !board || !project) return <section className="space-y-2"><p role="alert">{failure}</p><Link className="underline" href={`/projects/${encodeURIComponent(slug)}/briefing`}>Start a fresh briefing</Link></section>;

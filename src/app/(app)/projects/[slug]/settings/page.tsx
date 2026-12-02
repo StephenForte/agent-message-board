@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ProjectAnnouncementSettings } from './announcement';
-import { getProjectBySlug } from '../../../../../domain/projects';
+import { requestProjectBySlug } from '../load-project';
 import { raiseDomain, requireOrgOwnerPage } from '../../../session';
 import { archiveProjectAction, renameProject, restoreProjectAction, setVisibility } from './actions';
 import { ArchiveForm, RenameForm, RestoreForm, VisibilityForm } from './forms';
@@ -10,9 +10,9 @@ export const dynamic = 'force-dynamic';
 export default async function ProjectSettingsPage({ params }: { params: Promise<{ slug: string }> }) {
   const principal = await requireOrgOwnerPage();
   const { slug } = await params;
-  let project: Awaited<ReturnType<typeof getProjectBySlug>>;
+  let project: Awaited<ReturnType<typeof requestProjectBySlug>>;
   try {
-    project = await getProjectBySlug(principal, slug);
+    project = await requestProjectBySlug(principal, slug);
   } catch (error) {
     raiseDomain(error);
   }

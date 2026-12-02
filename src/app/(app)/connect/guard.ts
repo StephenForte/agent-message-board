@@ -1,10 +1,10 @@
 import { notFound, redirect, unstable_rethrow } from 'next/navigation';
 import { requireHuman } from '../../../auth/web';
-import { humanLanding } from '../../../domain/organizations';
+import { requestHumanLanding } from '../session';
 import { DomainError } from '../../../domain/kernel';
 export async function connectionOwner() {
   const principal = await requireHuman();
-  const landing = await humanLanding(principal);
+  const landing = await requestHumanLanding(principal);
   if (landing !== '/') redirect(landing);
   return principal;
 }
