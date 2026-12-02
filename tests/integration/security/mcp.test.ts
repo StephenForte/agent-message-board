@@ -170,7 +170,7 @@ test('HTTP protocol failures never echo input or internal diagnostics in raw res
   ];
   // The official stateless SDK accepts batch envelopes/DELETE with HTTP 200.
   // Privacy is asserted on all raw bodies, including empty protocol responses.
-  expect(responses.map(r => r.status)).toEqual([400, 415, 200, 413, 406, 200]);
+  expect(responses.map(r => r.status)).toEqual([400, 415, 200, 413, 405, 200]);
   for (const response of responses) {
     // JSON-RPC protocol errors may use HTTP 200; the complete response must be private.
     const raw = await response.text();
