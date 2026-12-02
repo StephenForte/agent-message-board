@@ -5,10 +5,10 @@ import { Avatar } from '../../../../../../components/board/avatar';
 import { CategoryPill, FlagPill } from '../../../../../../components/board/pills';
 import { TimeStamp } from '../../../../../../components/board/time';
 import { Markdown } from '../../../../../../components/markdown/Markdown';
-import { listAgents, listTokens } from '../../../../../../domain/credentials';
+import { listAgentsInTx, listTokensInTx } from '../../../../../../domain/credentials';
 import { prefixLabel } from '../../../../tokens/format';
-import { DomainError } from '../../../../../../domain/kernel';
-import { getThread, getThreadHistory } from '../../../../../../domain/messages';
+import { DomainError, withOrgTx } from '../../../../../../domain/kernel';
+import { getThreadHistoryInTx, getThreadInTx } from '../../../../../../domain/messages';
 import { ReplyComposer } from '../../composer';
 import { authorLabel, formatFlagState, projectPath, threadPath } from '../../composer-model';
 import { domainMessage } from '../../domain-message';
@@ -59,28 +59,43 @@ async function ThreadContents({ params, searchParams }: {
   const { slug, rootId } = await params;
   const replyCursor = one((await searchParams).replyCursor);
   const { principal, project } = await loadHumanProject(slug);
-  let thread: Awaited<ReturnType<typeof getThread>>;
-  try {
-    thread = await getThread(principal, { rootId, replyLimit: 20, ...(replyCursor ? { replyCursor } : {}) });
-  } catch (error) {
-    if (error instanceof DomainError && (error.code === 'forbidden_or_not_found' || error.code === 'validation_failed')) notFound();
-    if (error instanceof DomainError && error.code === 'invalid_cursor') {
-      return (
-        <div role="alert" className="space-y-2">
-          <p>{domainMessage(error)}</p>
-          <a className="underline" href={threadPath(slug, rootId)}>Start again from the first replies</a>
-        </div>
-      );
+  // One transaction for every read after the project load (D-045).
+  const loaded = await withOrgTx(principal, async (tx, ctx) => {
+    let thread: Awaited<ReturnType<typeof getThreadInTx>>;
+    try {
+      thread = await getThreadInTx(tx, ctx, { rootId, replyLimit: 20, ...(replyCursor ? { replyCursor } : {}) });
+    } catch (error) {
+      // validation_failed is parse(), or a reply row after a successful select.
+      // forbidden_or_not_found is a select that returned no row, or an access select
+      // that returned no row. invalid_cursor is decodeCursor after those selects
+      // succeed. None of them is a failed statement, so returning here can commit.
+      if (error instanceof DomainError && (error.code === 'forbidden_or_not_found' || error.code === 'validation_failed')) {
+        return { status: 'not_found' as const };
+      }
+      if (error instanceof DomainError && error.code === 'invalid_cursor') {
+        return { status: 'invalid_cursor' as const, error };
+      }
+      throw error;
     }
-    throw error;
+    if (thread.project.slug !== project.slug) return { status: 'not_found' as const };
+    const history = await getThreadHistoryInTx(tx, ctx, rootId);
+    const tokenRows = await listTokensInTx(tx, ctx);
+    // Agent roster is owner-only (D-039); members still reply without recipient agent hints.
+    const agents = principal.role === 'owner'
+      ? (await listAgentsInTx(tx, ctx)).map((agent) => ({ id: agent.id, name: agent.name }))
+      : [];
+    return { status: 'ok' as const, thread, history, tokenRows, agents };
+  });
+  if (loaded.status === 'not_found') notFound();
+  if (loaded.status === 'invalid_cursor') {
+    return (
+      <div role="alert" className="space-y-2">
+        <p>{domainMessage(loaded.error)}</p>
+        <a className="underline" href={threadPath(slug, rootId)}>Start again from the first replies</a>
+      </div>
+    );
   }
-  if (thread.project.slug !== project.slug) notFound();
-  const history = await getThreadHistory(principal, rootId);
-  const tokenRows = await listTokens(principal);
-  // Agent roster is owner-only (D-039); members still reply without recipient agent hints.
-  const agents = principal.role === 'owner'
-    ? (await listAgents(principal)).map((agent) => ({ id: agent.id, name: agent.name }))
-    : [];
+  const { thread, history, tokenRows, agents } = loaded;
   const prefixes = new Map(tokenRows.map((token) => [token.id, token.prefix]));
   const root = thread.root;
   const snapshot = root.status === 'active' || root.status === 'archived' ? flagSnapshot(root.status, root.urgent, root.pinned, root.version) : null;

@@ -322,6 +322,29 @@ test('another organization slug and thread id are not found', async ({ page }) =
   expect((await page.goto(`/projects/${project.slug}/threads/${root.id}`))?.status()).toBe(404);
 });
 
+test('a tampered board cursor shows the start-again message', async ({ page }) => {
+  const owner = await seedOwner();
+  const project = await seedProject(owner);
+  await postAs(owner.principal(), project.id, { title: 'Still listed', body: 'Visible beside the error.' });
+  await openBoard(page, owner.email, project.slug);
+  await page.goto(`/projects/${project.slug}?cursor=tampered`);
+  await expect(page.getByRole('alert').filter({ hasText: 'Restart this list without a cursor' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start again from the first page', exact: true })).toBeVisible();
+  await expect(page.getByText('No urgent threads.', { exact: true })).toBeVisible();
+  await expect(page.locator('#thread-list')).toHaveCount(0);
+});
+
+test('a tampered reply cursor shows the start-again panel', async ({ page }) => {
+  const owner = await seedOwner();
+  const project = await seedProject(owner);
+  const root = await postAs(owner.principal(), project.id, { title: 'Cursor thread', body: 'Root body.' });
+  await signIn(page, owner.email);
+  await page.goto(`/projects/${project.slug}/threads/${root.id}?replyCursor=tampered`);
+  await expect(page.getByRole('alert').filter({ hasText: 'Restart this list without a cursor' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start again from the first replies', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cursor thread' })).toHaveCount(0);
+});
+
 test('the board pages threads with nextCursor', async ({ page }) => {
   test.setTimeout(60_000);
   const owner = await seedOwner();

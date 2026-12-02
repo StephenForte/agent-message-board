@@ -537,13 +537,17 @@ function postgresConstraint(error: unknown): string | undefined {
   return undefined;
 }
 
+/** One selected project inside the caller's transaction. The id check and the access check both run here. */
+export async function getProjectAnnouncementInTx(tx: DbTx, ctx: TxContext, projectId: string): Promise<Announcement | null> {
+  assertProjectId(projectId);
+  await assertProjectAccess(tx, ctx.principal, projectId, 'read');
+  return (await getProjectAnnouncementsInTx(tx, ctx, [projectId]))[0] ?? null;
+}
+
 /** One selected project, with current grants checked in the kernel's transaction. */
 export async function getProjectAnnouncement(principal: Principal, projectId: string, database?: AppDatabase): Promise<Announcement | null> {
   assertProjectId(projectId);
-  return withOrgTx(principal, async (tx, ctx) => {
-    await assertProjectAccess(tx, ctx.principal, projectId, 'read');
-    return (await getProjectAnnouncementsInTx(tx, ctx, [projectId]))[0] ?? null;
-  }, database ?? getDb());
+  return withOrgTx(principal, (tx, ctx) => getProjectAnnouncementInTx(tx, ctx, projectId), database ?? getDb());
 }
 
 /** Fixed query count. Selection and current grants constrain SQL before any body is read. */

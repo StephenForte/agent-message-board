@@ -317,7 +317,11 @@ test('a second create does not keep the previous expiry or project selection', a
   await create.getByLabel('Label', { exact: true }).fill('Expiring token');
   await create.getByRole('radio', { name: 'Restricted' }).check();
   await create.getByRole('checkbox', { name: project.name }).check();
-  await create.getByLabel('Expiry (optional)').fill('2026-12-01T09:30');
+  const soon = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const pad = (part: number) => String(part).padStart(2, '0');
+  await create.getByLabel('Expiry (optional)').fill(
+    `${soon.getFullYear()}-${pad(soon.getMonth() + 1)}-${pad(soon.getDate())}T${pad(soon.getHours())}:${pad(soon.getMinutes())}`,
+  );
   await create.getByRole('button', { name: 'Create token', exact: true }).click();
   const firstSecret = await readSecret(page);
   await expect(create.getByRole('radio', { name: 'Broad' })).toBeChecked();

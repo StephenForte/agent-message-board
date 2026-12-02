@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Suspense } from 'react';
 import { Markdown } from '../../../../components/markdown/Markdown';
-import { getProjectAnnouncement } from '../../../../domain/announcements';
-import { DomainError } from '../../../../domain/kernel';
-import { listAgents } from '../../../../domain/credentials';
-import { listThreads } from '../../../../domain/messages';
+import { getProjectAnnouncementInTx } from '../../../../domain/announcements';
+import { listAgentsInTx } from '../../../../domain/credentials';
+import { DomainError, withOrgTx } from '../../../../domain/kernel';
+import { listThreadsInTx } from '../../../../domain/messages';
 import {
   boardSearchParams, filtersAreDefault, parseBoardQuery, projectPath, toListInput, type BoardFilters,
 } from './composer-model';
@@ -33,26 +33,37 @@ async function BoardContents({ params, searchParams }: {
   const { slug } = await params;
   const filters = parseBoardQuery(await searchParams);
   const { principal, project } = await loadHumanProject(slug);
-  // Agent roster is owner-only (D-039); members still post with empty recipient hints.
-  const agents = principal.role === 'owner'
-    ? (await listAgents(principal)).map((agent) => ({ id: agent.id, name: agent.name }))
-    : [];
-  const announcement = await getProjectAnnouncement(principal, project.id);
   const showUrgent = filters.urgent === undefined;
   const showPinned = filters.pinned === undefined;
   const sectionInput = { cursor: null as string | null };
-  const [urgent, pinned] = await Promise.all([
-    showUrgent ? listThreads(principal, toListInput(project.id, filters, principal.userId, { ...sectionInput, urgent: true })) : Promise.resolve(null),
-    showPinned ? listThreads(principal, toListInput(project.id, filters, principal.userId, { ...sectionInput, pinned: true })) : Promise.resolve(null),
-  ]);
-  let threads: Awaited<ReturnType<typeof listThreads>> | null = null;
-  let listError: string | null = null;
-  try {
-    threads = await listThreads(principal, toListInput(project.id, filters, principal.userId));
-  } catch (error) {
-    if (error instanceof DomainError && (error.code === 'invalid_cursor' || error.code === 'validation_failed')) listError = domainMessage(error);
-    else throw error;
-  }
+  // One transaction for every read after the project load (D-045). Statements stay
+  // sequential: a transaction client cannot run them concurrently.
+  const loaded = await withOrgTx(principal, async (tx, ctx) => {
+    // Agent roster is owner-only (D-039); members still post with empty recipient hints.
+    const agents = principal.role === 'owner'
+      ? (await listAgentsInTx(tx, ctx)).map((agent) => ({ id: agent.id, name: agent.name }))
+      : [];
+    const announcement = await getProjectAnnouncementInTx(tx, ctx, project.id);
+    const urgent = showUrgent
+      ? await listThreadsInTx(tx, ctx, toListInput(project.id, filters, principal.userId, { ...sectionInput, urgent: true }))
+      : null;
+    const pinned = showPinned
+      ? await listThreadsInTx(tx, ctx, toListInput(project.id, filters, principal.userId, { ...sectionInput, pinned: true }))
+      : null;
+    let threads: Awaited<ReturnType<typeof listThreadsInTx>> | null = null;
+    let listError: string | null = null;
+    try {
+      threads = await listThreadsInTx(tx, ctx, toListInput(project.id, filters, principal.userId));
+    } catch (error) {
+      // parse() throws validation_failed before SQL. decodeCursor throws invalid_cursor
+      // after the access selects succeed and before the list query. Neither aborts the
+      // transaction, so the sections above still commit.
+      if (error instanceof DomainError && (error.code === 'invalid_cursor' || error.code === 'validation_failed')) listError = domainMessage(error);
+      else throw error;
+    }
+    return { agents, announcement, urgent, pinned, threads, listError };
+  });
+  const { agents, announcement, urgent, pinned, threads, listError } = loaded;
   const cleared: BoardFilters = { ...filters, cursor: undefined };
   return (
     <div id="board-content" className="space-y-8">
