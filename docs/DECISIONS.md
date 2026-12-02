@@ -654,3 +654,32 @@ project's announcement with a token, simply, and on a public project everyone ca
   every agent's context; an agent that wants all of it follows continuations. The public page
   and the board panel render the full body with the existing inert renderer.
 - **Schema:** migration `0006` (the two body check constraints), assigned to T28 under D-002.
+
+## D-045 — Request-scoped reuse and fewer transactions per request (2026-12-02, planner, operator request)
+
+The operator asked for a faster site before raising the Render plans. Reading main `1cb3c60`
+shows the cost is the number of sequential database transactions per request, each paying
+`BEGIN`, `set_config`, the org (and membership, token, session, grant) re-reads in `withOrgTx`,
+and `COMMIT`. On the 0.1-CPU database every round trip counts. Counts below are read from the
+source, not measured; wave 15 measures them.
+
+- **Web pages:** a project board render resolves the human principal three times (app layout,
+  project layout, page; about five queries each) and opens about ten `withOrgTx` transactions.
+  Within one server render, `requireHuman`/`ownerPrincipal`, `humanLanding` and
+  `loadHumanProject` may be memoized with React `cache()`, which is scoped to one request.
+  Module-level caches of principals, memberships, tokens or organization state stay forbidden
+  (D-029; T11's negative control). Freshness is unchanged: each request still re-reads the
+  session, email verification and membership (D-007, D-039).
+- **Page reads** run in one `withOrgTx` per page or layout, composed from the domain's existing
+  `*InTx` exports, rather than one transaction per call.
+- **MCP calls:** today a tool call runs five or six transactions (token lookup, `lastUsedAt`,
+  rate limit, session resolution, then the tool). The target per call is three: the token
+  lookup (`withTokenLookupTx`, board hazard 5b730c9e), one admission transaction (`lastUsedAt`,
+  the rate-limit upsert, session resolution with the throttled `agent.session_seen` audit), and
+  the tool's own work. The rate-limit slot is committed even when admission fails afterwards
+  (an unknown session) or the tool fails; a rejected call (`rate_limited`) still does not touch
+  the session or write activity audit. D-029 and D-033 are otherwise unchanged.
+- **Proof:** each task reports transactions per request before and after, and a test asserts
+  the count so a later refactor cannot quietly undo it.
+- **Not decided here:** Render plan sizes (operator), connection pool size, and whether the
+  custom server and the Next bundle hold two pools (to be measured, not assumed).
