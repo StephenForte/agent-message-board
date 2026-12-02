@@ -4,10 +4,13 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 
 const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const success = 'db:check: no schema drift';
+// A private TMPDIR: other db:check runs on this machine share the system temp folder.
+const checkTmp = mkdtempSync(join(tmpdir(), 'amb-t34-tmp-'));
+afterAll(() => rmSync(checkTmp, { recursive: true, force: true }));
 
 // Inodes are part of the fingerprint because main's check deletes drizzle/ and
 // copies it back. The bytes match again, but the inodes do not.
@@ -29,11 +32,12 @@ function fingerprint(root: string): string {
 }
 
 function checkDirs(): string[] {
-  return readdirSync(tmpdir()).filter((name) => name.startsWith('amb-db-check-')).sort();
+  return readdirSync(checkTmp).filter((name) => name.startsWith('amb-db-check-')).sort();
 }
 
 function runCheck(schema?: string) {
   const env = { ...process.env };
+  env.TMPDIR = checkTmp;
   if (schema === undefined) delete env.AMB_DB_CHECK_SCHEMA;
   else env.AMB_DB_CHECK_SCHEMA = schema;
   return spawnSync(join(repoRoot, 'node_modules/.bin/tsx'), ['scripts/db-check.ts'], {
