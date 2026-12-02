@@ -101,7 +101,7 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T32 | E2E date bomb: credentials.spec.ts:320 used a fixed token expiry of 2026-12-01; use a runtime future date | 15 | — | done by the T30 worker | superseded — the same fix shipped in T31's PR #47 (`907d103`); PR #48 closed unmerged |
 | T33 | Bump cross-spawn 7.0.6 → 7.1.x in package-lock.json (CVE-2026-137199, CRITICAL; reaches production through @modelcontextprotocol/sdk); Trivy and patchhog fail on every branch, main included. Planner dry-run of `npm update cross-spawn`: one lockfile key, 7.0.6 → 7.1.2 | 15 | — | mid (claude-sonnet-5-5) | merged — PR #50 (`e283cd6`) |
 | T34 | Drift check works on a temp copy and never writes the repo's `drizzle/` (scripts/db-check.ts rm+cp raced parallel integration readers; board hazard 23a74427); fail closed because drizzle-kit exits 0 on some errors | 16 | — | mid (claude-sonnet-5-5) | merged — PR #53 (`66c51bd`) |
-| T35 | `GET /api/mcp` answers 405 before any database work (D-046): Cursor's MCP client re-opened GET about once a second per connection, each one a token lookup plus a `last_used_at` write | 17 | — | mid (claude-sonnet-5-5) | approved — PR #55 (`1cca0a1`) |
+| T35 | `GET /api/mcp` answers 405 before any database work (D-046): Cursor's MCP client re-opened GET about once a second per connection, each one a token lookup plus a `last_used_at` write | 17 | — | mid (claude-sonnet-5-5) | merged — PR #55 (`8f49c61`) |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
