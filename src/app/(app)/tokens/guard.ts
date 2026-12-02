@@ -1,12 +1,12 @@
 import { notFound, redirect, unstable_rethrow } from 'next/navigation';
 import { requireHuman } from '../../../auth/web';
 import { DomainError, type HumanPrincipal } from '../../../domain/kernel';
-import { humanLanding } from '../../../domain/organizations';
+import { requestHumanLanding } from '../session';
 import { plainDomainMessage } from './messages';
 
 export async function requireOwner(): Promise<HumanPrincipal> {
   const principal = await requireHuman();
-  const landing = await humanLanding(principal);
+  const landing = await requestHumanLanding(principal);
   if (landing !== '/') redirect(landing);
   if (!principal.orgId) redirect('/no-organization');
   return principal;
