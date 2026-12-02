@@ -4,4 +4,4 @@ Owner read model for `/`. One `withOrgTx` composes `listProjectsInTx` (active pr
 
 Active and urgent counts are roots with `status = 'active'`. Archived threads and replies are excluded. Archived projects are omitted. `lastActivityAt` is the latest active root, or null.
 
-`getOwnerProfile` returns the signed-in owner's display name. Agents receive `capability_denied` before a transaction opens.
+`getOwnerProfile` returns the signed-in owner's display name. Agents receive `capability_denied` before a transaction opens. `getOwnerProfileInTx(tx, ctx)` is that read inside the caller's transaction, with the same guard.

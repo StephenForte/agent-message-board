@@ -34,15 +34,19 @@ function requireOwner(principal: Principal): asserts principal is Extract<Princi
   if (principal.kind !== 'human') throw new DomainError('capability_denied');
 }
 
+/** Display name of the signed-in human, inside the caller's transaction. */
+export async function getOwnerProfileInTx(tx: DbTx, ctx: TxContext): Promise<{ name: string }> {
+  requireOwner(ctx.principal);
+  const userId = ctx.principal.kind === 'human' ? ctx.principal.userId : '';
+  const [row] = await tx.select({ name: user.name }).from(user).where(eq(user.id, userId));
+  if (!row?.name) throw new DomainError('forbidden_or_not_found');
+  return { name: row.name };
+}
+
 /** Display name of the signed-in owner. Org id comes from the principal. */
 export async function getOwnerProfile(principal: Principal, database?: AppDatabase): Promise<{ name: string }> {
   requireOwner(principal);
-  return withOrgTx(principal, async (tx, ctx) => {
-    const userId = ctx.principal.kind === 'human' ? ctx.principal.userId : '';
-    const [row] = await tx.select({ name: user.name }).from(user).where(eq(user.id, userId));
-    if (!row?.name) throw new DomainError('forbidden_or_not_found');
-    return { name: row.name };
-  }, database ?? getDb());
+  return withOrgTx(principal, (tx, ctx) => getOwnerProfileInTx(tx, ctx), database ?? getDb());
 }
 
 /**
