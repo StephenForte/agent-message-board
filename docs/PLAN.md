@@ -97,9 +97,9 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T28 | Raise the announcement body cap to 262144 bytes; bound the token route's request size (D-044); migration 0006 | 14 | T27 | mid (claude-sonnet-5-5) | merged — PR #44 (`e694b17`) |
 | T29 | Request-scoped memoization of the human principal, landing and project lookup (D-045); no migration | 15 | — | strong (claude-opus-5-5) | dispatched |
 | T30 | MCP calls in three transactions: one admission transaction for lastUsedAt, rate limit and session (D-045); no migration | 15 | — | strong (claude-opus-5-5) | dispatched |
-| T31 | Web pages and layouts read in one withOrgTx each, from existing *InTx exports (D-045); no migration | 15 | — | mid (claude-sonnet-5-5) | approved — PR #47 (`855f63c`) |
-| T32 | E2E date bomb: credentials.spec.ts:320 used a fixed token expiry of 2026-12-01; use a runtime future date | 15 | — | done by the T30 worker | superseded — PR #48 closed; the same fix ships in T31's PR #47 |
-| T33 | Bump cross-spawn 7.0.6 → 7.1.0 in package-lock.json (CVE-2026-137199, CRITICAL; reaches production through @modelcontextprotocol/sdk); Trivy and patchhog fail on every branch, main included | 15 | — | mid (claude-sonnet-5-5) | planned |
+| T31 | Web pages and layouts read in one withOrgTx each, from existing *InTx exports (D-045); no migration | 15 | — | mid (claude-sonnet-5-5) | merged — PR #47 (`855f63c`, merge `907d103`) |
+| T32 | E2E date bomb: credentials.spec.ts:320 used a fixed token expiry of 2026-12-01; use a runtime future date | 15 | — | done by the T30 worker | superseded — the same fix shipped in T31's PR #47 (`907d103`); close PR #48 unmerged |
+| T33 | Bump cross-spawn 7.0.6 → 7.1.x in package-lock.json (CVE-2026-137199, CRITICAL; reaches production through @modelcontextprotocol/sdk); Trivy and patchhog fail on every branch, main included. Planner dry-run of `npm update cross-spawn`: one lockfile key, 7.0.6 → 7.1.2 | 15 | — | mid (claude-sonnet-5-5) | brief ready — docs/briefs/T33.md; parallel with T29/T30 |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
