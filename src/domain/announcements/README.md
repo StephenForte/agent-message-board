@@ -49,7 +49,7 @@ Org set and org clear each write one `announcement.set` or `announcement.clear` 
 
 ## Project announcements (D-042)
 
-`getProjectAnnouncement(principal, projectId, database?)` checks current project access.
+`getProjectAnnouncement(principal, projectId, database?)` checks current project access. `getProjectAnnouncementInTx(tx, ctx, projectId)` is that read inside the caller's transaction, including the id and access checks.
 `getProjectAnnouncementsInTx(tx, ctx, projectIds)` reads only the intersection of the
 selected projects and current grants in one SQL query, returning live rows in selection order.
 Site/org readers retain exactly `{ site, org }` and filter those scopes in SQL.

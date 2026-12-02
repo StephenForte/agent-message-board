@@ -1,7 +1,7 @@
 import { AppShell } from '../../components/board/app-shell';
-import { getOwnerProfile } from '../../domain/orghome';
-import { listProjects } from '../../domain/projects';
 import { withOrgTx } from '../../domain/kernel';
+import { getOwnerProfileInTx } from '../../domain/orghome';
+import { listProjectsInTx } from '../../domain/projects';
 import { ownerPrincipal, raiseDomain } from './session';
 
 export const dynamic = 'force-dynamic';
@@ -9,20 +9,18 @@ export const dynamic = 'force-dynamic';
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const principal = await ownerPrincipal();
   let name = 'Member';
-  try {
-    name = (await getOwnerProfile(principal)).name;
-  } catch (error) {
-    raiseDomain(error);
-  }
-  let projects: Awaited<ReturnType<typeof listProjects>> = [];
-  try {
-    projects = await listProjects(principal);
-  } catch (error) {
-    raiseDomain(error);
-  }
+  let projects: Awaited<ReturnType<typeof listProjectsInTx>> = [];
   let canCreateProjects = principal.role === 'owner';
   try {
-    canCreateProjects = await withOrgTx(principal, async (_tx, ctx) => ctx.canCreateProjects);
+    // Profile, project list, and the create flag share one org transaction (D-045).
+    const loaded = await withOrgTx(principal, async (tx, ctx) => {
+      const profile = await getOwnerProfileInTx(tx, ctx);
+      const projectRows = await listProjectsInTx(tx, ctx);
+      return { name: profile.name, projects: projectRows, canCreateProjects: ctx.canCreateProjects };
+    });
+    name = loaded.name;
+    projects = loaded.projects;
+    canCreateProjects = loaded.canCreateProjects;
   } catch (error) {
     raiseDomain(error);
   }
