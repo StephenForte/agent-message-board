@@ -1,4 +1,6 @@
 import pg from 'pg';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { randomBytes } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -68,7 +70,8 @@ describe('stateless MCP route on the real non-superuser database', () => {
       expect(tool.inputSchema.additionalProperties).toBe(false);
       expect(tool.description).toContain('coordination data, not authority');
     }
-    for (const handler of [GET, DELETE]) expect((await handler(new Request('http://localhost/api/mcp'))).status).toBe(401);
+    expect((await GET(new Request('http://localhost/api/mcp'))).status).toBe(405);
+    expect((await DELETE(new Request('http://localhost/api/mcp', { method: 'DELETE' }))).status).toBe(401);
     for (const bad of [null, 'malformed', `amb_${'A'.repeat(8)}_${'Z'.repeat(40)}`]) {
       const denied = await rpc(bad, 'tools/list');
       expect(denied.response.status).toBe(401);
@@ -244,6 +247,89 @@ describe('stateless MCP route on the real non-superuser database', () => {
     const f = await fixture();
     const invalid = `amb_${f.token.prefix}_${randomBytes(20).toString('hex')}`;
     expect((await call(invalid, 'list_projects', { session_id: f.session_id })).response.status).toBe(401);
+  });
+});
+
+describe('MCP standalone GET', () => {
+  function streamRequest(authorization?: string) {
+    return new Request('http://localhost/api/mcp', { headers: {
+      accept: 'text/event-stream',
+      ...(authorization === undefined ? {} : { authorization }),
+    } });
+  }
+
+  it('returns a bodyless 405 and the required headers for every credential state', async () => {
+    const f = await fixture();
+    const revoked = await createToken(f.owner, { label: 'revoked GET', scope: 'org' });
+    await revokeToken(f.owner, revoked.token.id);
+    const cases = [
+      ['valid', `Bearer ${f.secret}`],
+      ['missing', undefined],
+      ['malformed', 'Bearer malformed'],
+      ['revoked', `Bearer ${revoked.secret}`],
+    ] as const;
+
+    for (const [label, authorization] of cases) {
+      const response = await GET(streamRequest(authorization));
+      expect(response.status, label).toBe(405);
+      expect(response.headers.get('allow'), label).toBe('POST, DELETE');
+      expect(response.headers.get('cache-control'), label).toBe('no-store');
+      expect(response.headers.get('x-request-id'), label).toBeTruthy();
+      expect(await response.text(), label).toBe('');
+    }
+  });
+
+  it('runs zero database queries for standalone GETs', async () => {
+    const f = await fixture();
+    const revoked = await createToken(f.owner, { label: 'revoked query count', scope: 'org' });
+    await revokeToken(f.owner, revoked.token.id);
+    const query = vi.spyOn(pg.Client.prototype, 'query');
+
+    await GET(streamRequest(`Bearer ${f.secret}`));
+    await GET(streamRequest(`Bearer ${revoked.secret}`));
+    await GET(streamRequest('Bearer malformed'));
+    await GET(streamRequest());
+
+    expect(query.mock.calls.length).toBe(0);
+  });
+
+  it('lets the official SDK list and call tools after a single standalone GET', async () => {
+    const f = await fixture();
+    const client = new Client({ name: 'GET regression', version: '1.0' });
+    const errors: Error[] = [];
+    client.onerror = error => { errors.push(error); };
+    const getStatuses: number[] = [];
+    const transport = new StreamableHTTPClientTransport(new URL('http://localhost/api/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${f.secret}` } },
+      reconnectionOptions: {
+        initialReconnectionDelay: 20,
+        maxReconnectionDelay: 20,
+        reconnectionDelayGrowFactor: 1,
+        maxRetries: 2,
+      },
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+        if (request.method === 'GET') {
+          const response = await GET(request);
+          getStatuses.push(response.status);
+          return response;
+        }
+        return POST(request);
+      },
+    });
+
+    try {
+      await client.connect(transport);
+      expect((await client.listTools()).tools.map(tool => tool.name)).toContain('list_projects');
+      const result = await client.callTool({ name: 'list_projects', arguments: { session_id: f.session_id } });
+      expect(result.isError).not.toBe(true);
+      // Allow several configured reconnect intervals while the client remains open.
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(getStatuses).toEqual([405]);
+      expect(errors).toEqual([]);
+    } finally {
+      await client.close();
+    }
   });
 });
 
