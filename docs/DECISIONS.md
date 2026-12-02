@@ -683,3 +683,14 @@ source, not measured; wave 15 measures them.
   the count so a later refactor cannot quietly undo it.
 - **Not decided here:** Render plan sizes (operator), connection pool size, and whether the
   custom server and the Next bundle hold two pools (to be measured, not assumed).
+
+## D-046 — Stateless MCP answers GET with 405 (2026-12-02, planner, from production logs)
+
+`GET /api/mcp` returns HTTP 405 with `Allow: POST, DELETE`, before authentication and before any
+database access, for every caller. The server is stateless (D-010) and never holds a stream
+open, so a GET could only start a stream that closes at once; MCP clients (Cursor observed,
+~1.85 req/s from two connections on 2026-12-02) then reconnect about once a second, and each
+reconnect authenticated against the database and wrote `agent_tokens.last_used_at`. 405 is the
+spec's answer for "no stream at GET", and the official SDK client (1.32.2) stops on it. Answering
+before authentication costs nothing and reveals nothing. POST and DELETE are unchanged.
+Implemented by T35.
