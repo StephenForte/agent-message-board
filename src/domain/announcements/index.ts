@@ -4,6 +4,7 @@ export {
   clearProjectAnnouncement,
   setProjectAnnouncement,
   getProjectAnnouncement,
+  getProjectAnnouncementInTx,
   getProjectAnnouncementsInTx,
   listProjectAnnouncementRevisions,
   clearOrgAnnouncement,
