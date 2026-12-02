@@ -1,13 +1,16 @@
+import { cache } from 'react';
 import { notFound, redirect } from 'next/navigation';
 import { requireHuman } from '../../auth/web';
 import { withOrgTx, type HumanPrincipal } from '../../domain/kernel';
 import { humanLanding } from '../../domain/organizations';
 import { domainFailure, type DomainFailure } from './domain-message';
 
+export const requestHumanLanding = cache(humanLanding);
+
 /** Active org human (owner or member). No-org and suspended sessions go to the T03 pages. */
 export async function ownerPrincipal(): Promise<HumanPrincipal> {
   const principal = await requireHuman();
-  const landing = await humanLanding(principal);
+  const landing = await requestHumanLanding(principal);
   if (landing !== '/') redirect(landing);
   return principal;
 }

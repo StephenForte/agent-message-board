@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import { parseSetCookieHeader, toCookieOptions } from 'better-auth/cookies';
 import { getAuth } from './index';
@@ -9,13 +10,15 @@ import { getHumanPrincipal } from './principal';
 import { listOrganizationsForAdmin } from '../domain/organizations';
 import { DomainError } from '../domain/kernel';
 
+const requestPrincipal = cache(async () => getHumanPrincipal(await headers()));
+
 export async function requireHuman() {
-  const principal = await getHumanPrincipal(await headers());
+  const principal = await requestPrincipal();
   if (!principal) redirect('/sign-in?message=session-expired');
   return principal;
 }
 export async function requireAdmin() {
-  const principal = await getHumanPrincipal(await headers());
+  const principal = await requestPrincipal();
   try { await listOrganizationsForAdmin(principal); }
   catch (error) {
     if (error instanceof DomainError && error.code === 'forbidden_or_not_found') notFound();
