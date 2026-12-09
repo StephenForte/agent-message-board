@@ -7,10 +7,15 @@ Dates are UTC ISO strings. The secret is returned only by create/replace.
 
 ## Agent calls
 
-- `authenticateBearer(header, { requestId, interface })`: `AgentPrincipal` with
+- `authenticateBearer(header, { requestId, interface, clientAddress? })`: `AgentPrincipal` with
   null agent/session IDs. Strict `amb_<base62 8>_<base62 40>` format, SHA-256,
   constant-time hash comparison; all malformed/unknown/dead credentials share
   `unauthenticated`. Suspended orgs return `org_suspended`.
+  HTTP callers pass `clientAddress` from `publicClientAddress`. A well-formed
+  bearer reserves one failed lookup for that address (20 per clock minute) and
+  one of four process-wide lookup slots before the database transaction (D-047).
+  The address reservation is kept only when the lookup returns `unauthenticated`.
+  Missing and malformed headers fail before either limit and are not counted.
 - `connectAgent(principal, { name, clientLabel? })`: `{ agent, sessionId,
   capabilities: { canCreateProjects }, defaults: [{ id, slug, name }] }`.
   Case-insensitive concurrent first connections reuse one agent. New business

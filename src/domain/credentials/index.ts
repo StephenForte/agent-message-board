@@ -7,6 +7,7 @@ import { agentSessionProjects, agentSessions } from '../../db/schema/sessions';
 import { appendEvents, assertProjectAccess, DomainError, newId, requireTxOwner, withOrgTx, withTokenLookupTx, writeAudit } from '../kernel';
 import type { AgentPrincipal, InterfaceKind, Principal, TxContext } from '../kernel';
 import { listProjectsInTx, requireId, requireOwner, textField } from '../projects';
+import { tokenLookupLimiter } from './lookup-limit';
 import { hashSecret, matchesSecret, randomBase62 } from './secrets';
 
 function humanUserId(ctx: TxContext): string {
@@ -34,19 +35,40 @@ async function audit(tx: DbTx, ctx: TxContext, action: string, entityType: strin
 async function accessEvent(tx: DbTx, ctx: TxContext, entityType: string, entityId: string) {
   await appendEvents(tx, ctx.orgId, [{ kind: 'access.changed', entityType, entityId }]);
 }
+export type BearerAuthOptions = {
+  requestId: string;
+  interface: InterfaceKind;
+  /** From publicClientAddress. Omitted only by callers that are not serving an HTTP request. */
+  clientAddress?: string;
+};
+
 /** Verify the bearer in its prefix-only RLS scope. MCP completes authentication
- * with the fresh org and token reads in its admission transaction. */
-export async function lookupBearer(authorizationHeader: string | null | undefined, options: { requestId: string; interface: InterfaceKind }): Promise<AgentPrincipal> {
+ * with the fresh org and token reads in its admission transaction.
+ * Well-formed tokens reserve an address failure and a process-wide slot before
+ * the lookup transaction (D-047). The reservation is refunded unless the lookup
+ * itself returns unauthenticated, so a parallel burst cannot pass the budget. */
+export async function lookupBearer(authorizationHeader: string | null | undefined, options: BearerAuthOptions): Promise<AgentPrincipal> {
   const match = typeof authorizationHeader === 'string' ? /^Bearer (amb_([0-9A-Za-z]{8})_[0-9A-Za-z]{40})$/i.exec(authorizationHeader) : null;
   if (!match || !match[1]!.startsWith('amb_')) throw new DomainError('unauthenticated');
-  const token = await withTokenLookupTx(match[2]!, async (_tx, row) => {
-    const matches = matchesSecret(match[1]!, row?.tokenHash ?? '0'.repeat(64));
-    if (!row || !matches || row.revokedAt || (row.expiresAt && row.expiresAt.getTime() <= Date.now())) throw new DomainError('unauthenticated');
-    return row;
-  });
-  return { kind: 'agent', orgId: token.orgId, tokenId: token.id, scope: token.scope,
-    projectIds: token.scope === 'org' ? 'all' : [], canCreateProjects: token.canCreateProjects,
-    agentId: null, sessionId: null, requestId: options.requestId, interface: options.interface };
+  const reservation = options.clientAddress === undefined ? undefined : tokenLookupLimiter.reserve(options.clientAddress);
+  let release: (() => void) | undefined;
+  try {
+    release = await tokenLookupLimiter.acquire();
+    const token = await withTokenLookupTx(match[2]!, async (_tx, row) => {
+      const matches = matchesSecret(match[1]!, row?.tokenHash ?? '0'.repeat(64));
+      if (!row || !matches || row.revokedAt || (row.expiresAt && row.expiresAt.getTime() <= Date.now())) throw new DomainError('unauthenticated');
+      return row;
+    });
+    reservation?.refund();
+    return { kind: 'agent', orgId: token.orgId, tokenId: token.id, scope: token.scope,
+      projectIds: token.scope === 'org' ? 'all' : [], canCreateProjects: token.canCreateProjects,
+      agentId: null, sessionId: null, requestId: options.requestId, interface: options.interface };
+  } catch (error) {
+    if (!(error instanceof DomainError && error.code === 'unauthenticated')) reservation?.refund();
+    throw error;
+  } finally {
+    release?.();
+  }
 }
 
 /** Use the freshly checked token inside the caller's organization transaction. */
@@ -57,7 +79,7 @@ export async function recordBearerUseInTx(tx: DbTx, ctx: TxContext) {
   return { ...principal, projectIds: ctx.projectIds, canCreateProjects: ctx.canCreateProjects };
 }
 
-export async function authenticateBearer(authorizationHeader: string | null | undefined, options: { requestId: string; interface: InterfaceKind }): Promise<AgentPrincipal> {
+export async function authenticateBearer(authorizationHeader: string | null | undefined, options: BearerAuthOptions): Promise<AgentPrincipal> {
   const principal = await lookupBearer(authorizationHeader, options);
   return withOrgTx(principal, recordBearerUseInTx);
 }
