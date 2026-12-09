@@ -694,3 +694,37 @@ reconnect authenticated against the database and wrote `agent_tokens.last_used_a
 spec's answer for "no stream at GET", and the official SDK client (1.32.2) stops on it. Answering
 before authentication costs nothing and reveals nothing. POST and DELETE are unchanged.
 Implemented by T35.
+
+## D-047 — Limit token lookups before they reach the database (2026-12-09, planner, from a security scan)
+
+Any request whose `Authorization` header has the shape `Bearer amb_<8>_<40>` opens a token-lookup
+transaction (`withTokenLookupTx`) before any limit applies. A made-up token pays the same database
+cost as a real one. The callers are `POST`/`DELETE /api/mcp` and
+`PUT /api/v1/projects/{slug}/announcement`. Neither is behind the public-page limiter (D-036), and
+the per-token limits (D-029) run only after a token is accepted. The web pool holds 10 connections
+and waits 5 s for one, so enough parallel fake-token requests starve every page and tool call
+(503). Confirmed by code trace on main `7ebe6af`; not load-tested.
+
+- **Where:** inside `lookupBearer` in `src/domain/credentials`, so both callers are covered and
+  neither adapter can forget it. In memory, in the web process, like D-036; no table, no
+  migration. Staging runs one instance; a second instance multiplies the limits.
+- **Failed lookups per client address:** 20 `unauthenticated` results per fixed one-minute window.
+  After that, the address gets `rate_limited` with `retryAfterSeconds` (seconds left in the
+  window, 1–60) and no database work until the window ends. Only `unauthenticated` counts;
+  accepted tokens, `org_suspended` and later failures do not. The address is the one
+  `publicClientAddress` returns (D-036; Render's edge overwrites both headers, checked
+  2026-11-12). The address map has a fixed size cap, like D-036.
+- **Concurrent lookups per process:** at most 4 lookup transactions at once, so at least 6 pool
+  connections stay free for pages and accepted calls even if an attacker rotates addresses.
+  Up to 32 more wait their turn for at most 2 s; anything beyond that, or still waiting after
+  2 s, gets `unavailable` with `retryAfterSeconds` 1 and no database work.
+- **No per-address cap on all bearer traffic.** One operator machine runs many agents with many
+  tokens; the per-token limits already bound accepted traffic.
+- **Responses:** MCP maps `rate_limited` to HTTP 429 and `unavailable` from the limiter to 503,
+  both with `Retry-After`. The announcement route already maps `rate_limited` to 429; its
+  `unavailable` becomes 503 with `Retry-After`.
+- **Logs:** at most one warning per minute per limit, with counts only; never the address or any
+  part of the token.
+- **Accepted cost:** under a flood from many addresses, real MCP calls queue behind fake ones and
+  may get 503. MCP degrades; the rest of the board keeps working.
+- Implemented by T36.
