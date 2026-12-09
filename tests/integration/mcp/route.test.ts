@@ -38,9 +38,13 @@ async function fixture() {
     call: (name: string, args: Record<string, unknown> = {}) => call(secret, name, { session_id, ...args }),
     post: (args: Record<string, unknown> = {}) => call(secret, 'post_message', { session_id, project_id: seed.projectId, title: 'Test', body: 'body', idempotency_key: newId(), ...args }) };
 }
+let clientAddress = 0;
 function request(secret: string | null, body: string, headers: Record<string, string> = {}) {
+  clientAddress += 1;
   return new Request('http://localhost/api/mcp', { method: 'POST', headers: {
     'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    // Each call gets its own address so in-flight lookup reservations do not share `unknown`.
+    'true-client-ip': `mcp-route-${clientAddress}`,
     ...(secret === null ? {} : { authorization: `Bearer ${secret}` }), ...headers,
   }, body });
 }

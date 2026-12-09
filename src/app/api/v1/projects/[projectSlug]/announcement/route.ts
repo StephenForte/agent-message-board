@@ -4,6 +4,7 @@ import { MAX_ANNOUNCEMENT_BODY_BYTES, MAX_ANNOUNCEMENT_TITLE_BYTES } from '../..
 import { setProjectAnnouncementByToken } from '../../../../../../domain/announcements';
 import { DomainError } from '../../../../../../domain/kernel';
 import { checkRateLimit } from '../../../../../../domain/ratelimit';
+import { publicClientAddress } from '../../../../../../lib/public-rate-limit';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,7 +38,9 @@ async function readBody(request: Request): Promise<unknown> {
 export async function PUT(request: Request, context: { params: Promise<{ projectSlug: string }> }) {
   const headers = { 'Cache-Control': 'no-store' };
   try {
-    const principal = await authenticateBearer(request.headers.get('authorization'), { requestId: randomUUID(), interface: 'cli' });
+    const principal = await authenticateBearer(request.headers.get('authorization'), {
+      requestId: randomUUID(), interface: 'cli', clientAddress: publicClientAddress(request.headers),
+    });
     await checkRateLimit(principal, 'set_project_announcement');
     const input = await readBody(request);
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new DomainError('validation_failed');
@@ -51,8 +54,9 @@ export async function PUT(request: Request, context: { params: Promise<{ project
       : error.code === 'forbidden_or_not_found' ? 404
       : error.code === 'rate_limited' ? 429
       : error.code === 'validation_failed' || error.code === 'content_too_large' ? 400 : 503;
+    const retryAfter = typeof error.details.retryAfterSeconds === 'number' ? error.details.retryAfterSeconds : undefined;
     return Response.json({ error: { code: error.code } }, { status, headers: {
-      ...headers, ...(status === 429 ? { 'Retry-After': String(error.details.retryAfterSeconds) } : {}),
+      ...headers, ...(retryAfter !== undefined && (status === 429 || status === 503) ? { 'Retry-After': String(retryAfter) } : {}),
     } });
   }
 }
