@@ -7,7 +7,7 @@ import {
 } from '../../actions';
 
 const empty: AdminResult = { message: '' };
-const inputClass = 'mt-1 block w-full min-w-0 max-w-full rounded border border-stone-300 bg-white px-3 py-2';
+const inputClass = 'mt-1 block w-full min-w-0 max-w-md rounded border border-stone-300 bg-white px-3 py-2';
 const buttonClass = 'rounded border border-stone-300 bg-white px-3 py-2 disabled:opacity-50';
 const confirmClass = 'rounded border border-stone-800 bg-stone-800 px-3 py-2 text-white disabled:opacity-50';
 
@@ -16,7 +16,7 @@ function FieldAlert({ id, message }: { id: string; message: string }) {
 }
 
 export function OwnerPanel({ id, ownerEmail }: { id: string; ownerEmail: string | null }) {
-  return <div className="min-w-0 space-y-4">
+  return <div className="min-w-0 space-y-3">
     {ownerEmail ? <p className="break-all">{ownerEmail}</p> : <p>No owner</p>}
     <div className="min-w-0 space-y-2">
       <h3 className="text-base font-medium text-stone-950">{ownerEmail ? 'Change owner' : 'Set owner'}</h3>
@@ -30,7 +30,7 @@ export function OwnerPanel({ id, ownerEmail }: { id: string; ownerEmail: string 
 function SetOwnerForm({ id }: { id: string }) {
   const [state, action, pending] = useActionState(setOwner, empty);
   const error = state.field === 'email' ? state.message : '';
-  return <form action={action} className="min-w-0 space-y-3">
+  return <form action={action} className="min-w-0 space-y-2">
     <input type="hidden" name="id" value={id} />
     <div className="min-w-0">
       <label htmlFor={`owner-email-${id}`} className="block text-sm font-medium">Owner email</label>
@@ -48,7 +48,7 @@ function InviteForm({ id }: { id: string }) {
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const error = state.field === 'email' ? state.message : '';
   const activationUrl = state.activationUrl;
-  return <form action={action} className="min-w-0 space-y-3">
+  return <form action={action} className="min-w-0 space-y-2">
     <input type="hidden" name="id" value={id} />
     <div className="min-w-0 space-y-2">
       <h3 className="text-base font-medium text-stone-950">Create invite link</h3>
@@ -80,7 +80,7 @@ export function PublicAddressForm({ id, slug }: { id: string; slug: string | nul
   const [state, action, pending] = useActionState(savePublicAddress, empty);
   const error = state.field === 'slug' ? state.message : '';
   const describedBy = error ? 'public-address-error public-address-hint' : 'public-address-hint';
-  return <form action={action} className="min-w-0 space-y-3">
+  return <form action={action} className="min-w-0 space-y-2">
     <input type="hidden" name="id" value={id} />
     <div className="min-w-0">
       <label htmlFor="public-address" className="block text-sm font-medium">Public address</label>

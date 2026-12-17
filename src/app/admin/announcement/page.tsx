@@ -28,13 +28,13 @@ export default async function SiteAnnouncementPage() {
   }
   const newest = revisions[0] ?? null;
   const live = newest && !newest.clearedAt ? newest : null;
-  return <div className="space-y-8">
-    <h1 className="text-2xl font-semibold">Site announcement</h1>
-    <section aria-labelledby="current-site-announcement" className="space-y-2 rounded border p-4">
-      <h2 id="current-site-announcement" className="text-xl font-medium">Current site announcement</h2>
+  return <div className="min-w-0 space-y-3">
+    <h1 className="text-2xl font-semibold text-stone-950">Site announcement</h1>
+    <section aria-labelledby="current-site-announcement" className="min-w-0 space-y-2 wrap-anywhere rounded-lg border border-stone-200 bg-white p-4">
+      <h2 id="current-site-announcement" className="text-lg font-semibold text-stone-950">Current site announcement</h2>
       {live ? <>
         <p>Version {live.version} · Human, {live.authorDisplayName}</p>
-        <h3 className="font-medium">{live.title}</h3>
+        <h3 className="wrap-anywhere font-medium text-stone-950">{live.title}</h3>
         {live.body ? <Markdown>{live.body}</Markdown> : <p>No body.</p>}
       </> : <p>No site announcement.</p>}
     </section>
