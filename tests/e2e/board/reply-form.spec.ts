@@ -1,6 +1,10 @@
+import { hashPassword } from 'better-auth/crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { newId } from '../../../src/domain/kernel';
-import { archiveThread, closeDb, postAs, restoreThread, seedAgent, seedOwner, seedProject, signIn } from './helpers';
+import { createDatabase } from '../../../src/db/client';
+import { account, user } from '../../../src/db/schema/auth';
+import { newId, type HumanPrincipal } from '../../../src/domain/kernel';
+import { consumeMemberInvite, createMemberInvite } from '../../../src/domain/members';
+import { archiveThread, closeDb, password, postAs, restoreThread, seedAgent, seedOwner, seedProject, signIn } from './helpers';
 
 test.beforeEach(async ({ context }, info) => {
   await context.setExtraHTTPHeaders({ 'x-forwarded-for': `198.51.${info.workerIndex % 250}.${info.line % 250}` });
@@ -8,6 +12,25 @@ test.beforeEach(async ({ context }, info) => {
 test.afterAll(async () => {
   await closeDb();
 });
+
+async function seedMember(owner: { principal: () => HumanPrincipal }) {
+  const runtime = createDatabase(process.env.AMB_E2E_DATABASE_URL!);
+  const id = newId();
+  const email = `${id}@example.com`;
+  try {
+    await runtime.db.insert(user).values({ id, email, name: 'E2E member', emailVerified: true });
+    await runtime.db.insert(account).values({
+      id: newId(), userId: id, accountId: id, providerId: 'credential', password: await hashPassword(password),
+    });
+  } finally {
+    await runtime.pool.end();
+  }
+  const invite = await createMemberInvite(owner.principal(), { email, canCreateProjects: false });
+  await consumeMemberInvite({
+    kind: 'human', userId: id, orgId: null, role: null, siteAdmin: false, interface: 'web', requestId: newId(),
+  }, invite.token);
+  return { email };
+}
 
 async function openThread(page: Page, options?: { agent?: string }) {
   const owner = await seedOwner();
@@ -163,4 +186,39 @@ test('a reply draft survives Mark urgent', async ({ page }) => {
   await expect(form.getByLabel('Body')).toHaveValue('Still typing');
   await expect(form.getByRole('checkbox', { name: 'reviewer', exact: true })).toBeChecked();
   await expect(form.locator('input[name="idempotencyKey"]')).toHaveValue(key);
+});
+
+test('a reply draft stays with its author when another member signs in', async ({ page }) => {
+  const { owner, project, root } = await openThread(page, { agent: 'reviewer' });
+  const member = await seedMember(owner);
+  const form = replyForm(page);
+  const body = form.getByLabel('Body');
+  const key = form.locator('input[name="idempotencyKey"]');
+  const recipient = form.getByRole('checkbox', { name: 'reviewer', exact: true });
+  await body.fill('Unsent reply draft.');
+  await recipient.check();
+  await expect(recipient).toBeChecked();
+  const ownerKey = await key.inputValue();
+
+  await page.evaluate(() => { Object.assign(window, { replyDraftTestMarker: true }); });
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).toHaveURL('/sign-in');
+  await page.getByLabel('Email', { exact: true }).fill(member.email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('banner').getByText('E2E member', { exact: true })).toBeVisible();
+
+  // A document navigation would discard the in-memory draft before this check.
+  const threadUrl = `/projects/${project.slug}/threads/${root.id}`;
+  await page.evaluate((url) => {
+    (window as unknown as { next: { router: { push: (url: string) => void } } }).next.router.push(url);
+  }, threadUrl);
+  await expect(page).toHaveURL(threadUrl);
+  await expect(form).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, 'replyDraftTestMarker'))).toBe(true);
+  await expect(body).toHaveValue('');
+  await expect(form.locator('input[name="recipient"]:checked')).toHaveCount(0);
+  await expect(key).toHaveValue(/.+/);
+  await expect(key).not.toHaveValue(ownerKey);
 });

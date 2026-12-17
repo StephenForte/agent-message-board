@@ -131,8 +131,8 @@ type ReplyDraft = { body: string; key: string; preview: boolean; recipients: str
 const replyDrafts = new Map<string, ReplyDraft>();
 const replyDraftListeners = new Set<() => void>();
 
-function replyDraftId(slug: string, rootId: string) {
-  return `${slug}:${rootId}`;
+function replyDraftId(slug: string, rootId: string, owner: string) {
+  return `${owner}:${slug}:${rootId}`;
 }
 
 function subscribeReplyDrafts(listener: () => void) {
@@ -145,26 +145,26 @@ function publishReplyDraft(id: string, draft: ReplyDraft) {
   for (const listener of replyDraftListeners) listener();
 }
 
-function useReplyDraft(slug: string, rootId: string, idempotencyKey: string): ReplyDraft {
-  const id = replyDraftId(slug, rootId);
+function useReplyDraft(draftId: string, idempotencyKey: string): ReplyDraft {
   // Matches the server render. A saved draft is client-only and is read after hydration.
   const [blank] = useState<ReplyDraft>(() => ({ body: '', key: idempotencyKey, preview: false, recipients: [] }));
   return useSyncExternalStore(
     subscribeReplyDrafts,
-    () => replyDrafts.get(id) ?? blank,
+    () => replyDrafts.get(draftId) ?? blank,
     () => blank,
   );
 }
 
-export function ReplyComposer({ slug, rootId, idempotencyKey, agents, disabled }: {
+export function ReplyComposer({ slug, rootId, draftOwner, idempotencyKey, agents, disabled }: {
   slug: string;
   rootId: string;
+  draftOwner: string;
   idempotencyKey: string;
   agents: Array<{ id: string; name: string }>;
   disabled: boolean;
 }) {
-  const draftId = replyDraftId(slug, rootId);
-  const { body, key, preview, recipients } = useReplyDraft(slug, rootId, idempotencyKey);
+  const draftId = replyDraftId(slug, rootId, draftOwner);
+  const { body, key, preview, recipients } = useReplyDraft(draftId, idempotencyKey);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const bytes = bodyByteLength(body);
