@@ -105,6 +105,7 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T36 | Token lookups limited before the database (D-047): at most 20 failed lookups per address per minute, at most 4 lookup transactions at once per process; covers `/api/mcp` and the announcement token route. From a security scan, confirmed by planner code trace | 18 | — | strong (claude-opus-5-5) | merged — PR #57 (`c31ccb4`) |
 | T37 | Thread tree on the board and thread pages: project → category → thread → loaded replies; new read `listThreadIndexInTx` (D-048); no migration | 19 | — | strong (claude-opus-5-5) | merged 2026-12-17 (PR #59, `2acb9ad`) |
 | T38 | Denser thread rows and thread header; Urgent and Pinned sections only when non-empty (D-048); UI only | 19 | T37 | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #60, `84692b6`) |
+| T39 | Reply form is ready for a second reply without a reload: `ReplyComposer` kept the old body and idempotency key after a successful reply, so a different second reply got `idempotency_conflict` (found in T38 review, planner probe); form only, no domain change | 20 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #62, `3299d29`), after one change request (`docs/briefs/T39-changes.md`) |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
@@ -149,6 +150,21 @@ first, so D-019–D-024 and the briefs are on `main`. Wave 1 is serial and runs 
 - **T16** — Not dispatchable to an agent: requires the operator's four clients on two
   machines. Planner writes the checklist; operator records versions/OS.
 
+### T39 review, PR #62 at `62dfdee` (2026-12-17): changes requested
+
+- Blocking: the reply draft store is a module-level Map keyed by `slug:rootId`. Sign-out, sign-in and in-app navigation are client-side, so it survives. Probe with two people on one tab: the second member saw the owner's unsent draft. Fix proven in a scratch clone: person id in the draft id (`draftOwner={principal.userId}`); probe then read "" and the six new tests stayed green.
+- Verified on `62dfdee` in a scratch clone: base = main `59b607c`; scope clean; lint, typecheck, build, db:check pass; unit 158; integration 191; e2e 70. CI gate, Semgrep, Trivy pass; patchhog ENOSPC.
+- Probe, response lost after the server saved: one reply after retry. Control with a new key per submit: two replies, and the worker's double-submit test went red (the handoff reported it green under that change).
+- Control with main's `composer.tsx`: 5 of 6 new tests red, including the Mark-urgent draft test. The T39 brief's claim that the form stays mounted on a flag change was wrong; main already wiped the draft. The worker measured it and built a store that survives the remount.
+- Review comment: PR #62. Not checked: staging.
+
+### T39 re-review, PR #62 at `ebb5f15` (2026-12-17): approved
+
+- Change since `62dfdee`: person id in the draft id, one prop on `<ReplyComposer>`, one e2e test with a second member on the same tab and no page load.
+- Verified in a scratch clone: lint, typecheck, build, db:check pass; unit 158; integration 191; e2e 71. CI gate, Semgrep, Trivy, Bugbot pass; patchhog ENOSPC.
+- Negative control (rebuilt): owner removed from the draft id, the new test fails with the first person's draft in the box; the other six pass.
+- Review comment: PR #62. Not checked: staging.
+
 ## Integration order and predicted conflicts
 
 1. T01 → T02 (serial, wave 1).
@@ -173,6 +189,7 @@ first, so D-019–D-024 and the briefs are on `main`. Wave 1 is serial and runs 
 17. Wave 17: T35 alone, clone `/Users/stephenforte/amb-T35`. Files: `src/app/api/mcp/route.ts`, `src/mcp/handler.ts`, MCP integration tests. No predicted conflicts.
 18. Wave 18: T36 alone, clone `/Users/stephenforte/amb-T36`. Files: `src/domain/credentials/**`, `src/mcp/handler.ts`, the announcement route, a new limiter module, tests, `docs/ops/rate-limits.md`. No predicted conflicts.
 19. Wave 19: T37 alone, clone `/Users/stephenforte/amb-T37`, then T38 alone after T37 merges, clone `/Users/stephenforte/amb-T38`. T37: additive in `src/domain/messages/{reads,validation,index}.ts`, new files in `src/components/board/`, the two project pages. T38: `src/components/board/{thread-row,pills}.tsx`, the two project pages, their e2e specs and committed screenshots (public ones too, through the shared row). No migration. Predicted conflicts: none if serial.
+20. Wave 20: T39 alone, clone `/Users/stephenforte/amb-T39`. Files: `ReplyComposer` in `src/app/(app)/projects/[slug]/composer.tsx`, additive at the `<ReplyComposer>` element in `threads/[rootId]/page.tsx`, `tests/e2e/board/**` (removes the reload workaround at board.spec.ts 78–79). No migration, no decision id. No predicted conflicts.
 6. Wave 5: T17 first and alone (Postgres 18, D-031). The operator created Render resources by hand (`Cloud BBS`, `cloud-bbs-db`, Postgres 18) rather than from the Blueprint; their env vars, pre-deploy migrate, build command, health check and CI-gated auto-deploy are set in the dashboard. T15 starts after the staging deploy is healthy.
 
 ## Verification log
