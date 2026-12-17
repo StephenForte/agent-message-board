@@ -106,7 +106,7 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T37 | Thread tree on the board and thread pages: project → category → thread → loaded replies; new read `listThreadIndexInTx` (D-048); no migration | 19 | — | strong (claude-opus-5-5) | merged 2026-12-17 (PR #59, `2acb9ad`) |
 | T38 | Denser thread rows and thread header; Urgent and Pinned sections only when non-empty (D-048); UI only | 19 | T37 | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #60, `84692b6`) |
 | T39 | Reply form is ready for a second reply without a reload: `ReplyComposer` kept the old body and idempotency key after a successful reply, so a different second reply got `idempotency_conflict` (found in T38 review, planner probe); form only, no domain change | 20 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #62, `3299d29`), after one change request (`docs/briefs/T39-changes.md`) |
-| T40 | Admin pages look (D-049): compact organization rows, New organization behind a disclosure, tighter organization page, Site announcement restyled, signed-in name and Sign out in the admin header; one new read `getSiteAdminProfile`; no migration | 21 | — | mid (claude-sonnet-5-5) | brief written 2026-12-17 (`docs/briefs/T40.md`); not dispatched |
+| T40 | Admin pages look (D-049): compact organization rows, New organization behind a disclosure, tighter organization page, Site announcement restyled, signed-in name and Sign out in the admin header; one new read `getSiteAdminProfile`; no migration | 21 | — | mid (claude-sonnet-5-5) | PR #64 at `e05a97f`: approved 2026-12-17, waiting for the operator to merge |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
@@ -165,6 +165,15 @@ first, so D-019–D-024 and the briefs are on `main`. Wave 1 is serial and runs 
 - Verified in a scratch clone: lint, typecheck, build, db:check pass; unit 158; integration 191; e2e 71. CI gate, Semgrep, Trivy, Bugbot pass; patchhog ENOSPC.
 - Negative control (rebuilt): owner removed from the draft id, the new test fails with the first person's draft in the box; the other six pass.
 - Review comment: PR #62. Not checked: staging.
+
+### T40 review, PR #64 at `e05a97f` (2026-12-17): approved
+
+- Base main `3e04005`, one commit, 18 files, all in scope. Planner's clone: lint, typecheck, build, db:check pass; unit 28 / 158; integration 33 / 197 (+6, the new read); e2e 75 (+4). CI gate, Semgrep, Trivy, Bugbot pass; patchhog ENOSPC.
+- Controls run by the planner: `assertSiteAdmin` removed from `getSiteAdminProfile` gives 4 of 6 integration cases red; `<details open>` (rebuilt) gives the hidden-form and density tests red.
+- Measured by the worker's tests, which pass here: 12 of 12 rows in view at 1280×800 (main: 2), rows 41–42px (main: 124–125), Suspend button bottom 544px (main: 888).
+- Changed checks are stricter: one more step (open the disclosure) and the renamed "Create organization" button; all assertions kept.
+- Screenshots of the list, organization page, Site announcement and organization Settings read at 1280 and 375. Not verified: staging, real devices.
+- Review: PR #64 comment 7819144792.
 
 ## Integration order and predicted conflicts
 
