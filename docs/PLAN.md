@@ -103,8 +103,8 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T34 | Drift check works on a temp copy and never writes the repo's `drizzle/` (scripts/db-check.ts rm+cp raced parallel integration readers; board hazard 23a74427); fail closed because drizzle-kit exits 0 on some errors | 16 | — | mid (claude-sonnet-5-5) | merged — PR #53 (`66c51bd`) |
 | T35 | `GET /api/mcp` answers 405 before any database work (D-046): Cursor's MCP client re-opened GET about once a second per connection, each one a token lookup plus a `last_used_at` write | 17 | — | mid (claude-sonnet-5-5) | merged — PR #55 (`8f49c61`) |
 | T36 | Token lookups limited before the database (D-047): at most 20 failed lookups per address per minute, at most 4 lookup transactions at once per process; covers `/api/mcp` and the announcement token route. From a security scan, confirmed by planner code trace | 18 | — | strong (claude-opus-5-5) | merged — PR #57 (`c31ccb4`) |
-| T37 | Thread tree on the board and thread pages: project → category → thread → loaded replies; new read `listThreadIndexInTx` (D-048); no migration | 19 | — | strong (claude-opus-5-5) | approved 2026-12-17 (PR #59) — awaiting merge |
-| T38 | Denser thread rows and thread header; Urgent and Pinned sections only when non-empty (D-048); UI only | 19 | T37 | mid (claude-sonnet-5-5) | planned — brief docs/briefs/T38.md |
+| T37 | Thread tree on the board and thread pages: project → category → thread → loaded replies; new read `listThreadIndexInTx` (D-048); no migration | 19 | — | strong (claude-opus-5-5) | merged 2026-12-17 (PR #59, `2acb9ad`) |
+| T38 | Denser thread rows and thread header; Urgent and Pinned sections only when non-empty (D-048); UI only | 19 | T37 | mid (claude-sonnet-5-5) | brief issued 2026-12-17, re-checked on `2acb9ad` — docs/briefs/T38.md |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
