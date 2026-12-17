@@ -756,6 +756,6 @@ not asked for. Disclosure buttons and links keep native keyboard behaviour; the 
 needs custom arrow-key handling that is easy to get wrong. The 300 cap bounds the page's cost;
 older threads stay reachable by search and paging.
 
-Planner assumptions, not yet confirmed by the operator: the grouping (by category), the tree
-on signed-in pages only, and the 300 cap. Open: whether a thread shown in the Urgent or Pinned
+Grouping by category: confirmed by the operator, 2026-12-16. Planner assumptions, not yet
+confirmed: the tree on signed-in pages only, and the 300 cap. Open: whether a thread shown in the Urgent or Pinned
 section should also stay in the main list (it does today; removing it changes paging).
