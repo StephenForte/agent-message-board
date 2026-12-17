@@ -6,6 +6,7 @@ import { PUT } from '../../../src/app/api/v1/projects/[projectSlug]/announcement
 import { closeDb } from '../../../src/db/client';
 import { organizations } from '../../../src/db/schema/org';
 import { createToken } from '../../../src/domain/credentials';
+import { TOKEN_LOOKUP_WINDOW_MS } from '../../../src/domain/credentials/lookup-limit';
 import { newId, type HumanPrincipal } from '../../../src/domain/kernel';
 import { adminUrl, openDatabase, runtimeUrl, seedOrg } from '../helpers';
 
@@ -33,6 +34,21 @@ let addressN = 0;
 function nextAddress() {
   addressN += 1;
   return `t36-${addressN}`;
+}
+
+// Address budgets are fixed clock buckets (D-047). Recording 20 failures and
+// then expecting a refusal is wrong if the bucket turns over mid-test:
+// starting 8ms before the boundary returned 401, not 429. Sleep only when
+// this bucket has less than 8s left. The counting sequence is under 100ms
+// locally; 8s leaves room for a slow CI database, and the timeouts on those
+// tests include the sleep. The extra 25ms absorbs a timer that fires a
+// couple of milliseconds early. If it still wakes in the old bucket, wait again.
+async function waitUnlessAddressWindowHolds(neededMs = 8_000) {
+  let remaining = TOKEN_LOOKUP_WINDOW_MS - (Date.now() % TOKEN_LOOKUP_WINDOW_MS);
+  while (remaining < neededMs) {
+    await new Promise((resolve) => setTimeout(resolve, remaining + 25));
+    remaining = TOKEN_LOOKUP_WINDOW_MS - (Date.now() % TOKEN_LOOKUP_WINDOW_MS);
+  }
 }
 
 function mcp(authorization: string | null, address: string) {
@@ -116,6 +132,7 @@ async function issuedToken() {
 }
 
 test('twenty failures then the next well-formed bearer does no database work and is 429 on both routes', async () => {
+  await waitUnlessAddressWindowHolds();
   const mcpAddress = nextAddress();
   for (let i = 0; i < 20; i++) expect((await mcp(BAD, mcpAddress)).status).toBe(401);
   const mcpQuery = watchQueries();
@@ -126,6 +143,7 @@ test('twenty failures then the next well-formed bearer does no database work and
   expect((await blocked.json()).error.data.code).toBe('rate_limited');
   expect(mcpQuery).not.toHaveBeenCalled();
 
+  await waitUnlessAddressWindowHolds();
   const apiAddress = nextAddress();
   for (let i = 0; i < 20; i++) expect((await announce(BAD, apiAddress)).status).toBe(401);
   mcpQuery.mockClear();
@@ -134,10 +152,11 @@ test('twenty failures then the next well-formed bearer does no database work and
   expect(Number(apiBlocked.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
   expect(await apiBlocked.json()).toEqual({ error: { code: 'rate_limited' } });
   expect(mcpQuery).not.toHaveBeenCalled();
-});
+}, 25_000);
 
 test('another address still looks up, and a valid token from the limited address is refused before lookup', async () => {
   const issued = await issuedToken();
+  await waitUnlessAddressWindowHolds();
   const limited = nextAddress();
   for (let i = 0; i < 20; i++) expect((await mcp(BAD, limited)).status).toBe(401);
   const query = watchQueries();
@@ -153,7 +172,7 @@ test('another address still looks up, and a valid token from the limited address
   const otherBad = await mcp(BAD, nextAddress());
   expect(otherBad.status).toBe(401);
   expect(beginCount(query)).toBeGreaterThan(0);
-});
+}, 20_000);
 
 test('missing and malformed headers do not count and do not query', async () => {
   const address = nextAddress();
@@ -173,6 +192,7 @@ test('missing and malformed headers do not count and do not query', async () => 
 });
 
 test('a parallel burst from one address opens at most 20 lookup transactions', async () => {
+  await waitUnlessAddressWindowHolds();
   const address = nextAddress();
   const query = watchQueries();
   const responses = await Promise.all(Array.from({ length: 40 }, () => mcp(BAD, address)));
@@ -182,7 +202,7 @@ test('a parallel burst from one address opens at most 20 lookup transactions', a
   expect(limited.length).toBeGreaterThanOrEqual(20);
   expect(limited.every((response) => Number(response.headers.get('retry-after')) >= 1)).toBe(true);
   expect(responses.every((response) => response.status === 401 || response.status === 429)).toBe(true);
-}, 20_000);
+}, 30_000);
 
 test('at most 4 lookup transactions are in flight, and the 33rd waiter gets unavailable with no query', async () => {
   const gate = installHold();
@@ -221,7 +241,10 @@ test('a waiter past 2 seconds gets unavailable and never queries', async () => {
     expect(waiter.status).toBe(503);
     expect(waiter.headers.get('retry-after')).toBe('1');
     expect((await waiter.json()).error.data.code).toBe('unavailable');
-    expect(elapsed).toBeGreaterThanOrEqual(2_000);
+    // A Node timer can fire a millisecond or two before Date.now() reaches the
+    // delay (CI run 50147210912 saw 1999). 1_900ms still fails a limiter that
+    // waits 1_000ms or does not wait.
+    expect(elapsed).toBeGreaterThanOrEqual(1_900);
     expect(elapsed).toBeLessThan(4_000);
     expect(beginCount(gate.spy)).toBe(begins);
     gate.release();
