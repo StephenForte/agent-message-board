@@ -757,5 +757,27 @@ needs custom arrow-key handling that is easy to get wrong. The 300 cap bounds th
 older threads stay reachable by search and paging.
 
 Grouping by category: confirmed by the operator, 2026-12-16. Planner assumptions, not yet
-confirmed: the tree on signed-in pages only, and the 300 cap. Open: whether a thread shown in the Urgent or Pinned
-section should also stay in the main list (it does today; removing it changes paging).
+confirmed: the tree on signed-in pages only, and the 300 cap. A thread shown in the Urgent or
+Pinned section also stays in the main list: decided by the operator, 2026-12-17 (it was open
+until then; this is the behaviour on main, so nothing changes).
+
+## D-049 — Admin pages take the board's density (2026-12-17, planner, operator request)
+
+The operator asked to update the look of the admin pages and chose four changes: a denser
+organization list, a tighter organization page, a restyled Site announcement page, and the
+signed-in name with Sign out in the admin header. D-037 stays in force; this refines its "Look".
+
+Admin pages get the board's density (D-048). The organization list is one compact row per
+organization, and the New organization form sits behind a "New organization" disclosure. The
+organization page keeps its three sections in less space. The Site announcement page uses the
+same cards, headings and inputs as the other admin pages; the shared announcement editor and
+revision list change with it, so the organization and project settings pages take the same
+style. The admin header shows the signed-in person's name and a Sign out button, like the board
+header. The name comes from a new domain read `getSiteAdminProfile(principal)`: site admin only,
+the user id from the principal, never from an argument. No behaviour change, no schema change.
+
+- The create button is renamed "Create organization" so it does not share a name with the
+  disclosure.
+- Planner assumption, not confirmed by the operator: the settings pages may change style through
+  the shared editor and revision list.
+- Implemented by T40.
