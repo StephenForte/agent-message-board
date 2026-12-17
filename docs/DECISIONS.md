@@ -728,3 +728,34 @@ and waits 5 s for one, so enough parallel fake-token requests starve every page 
 - **Accepted cost:** under a flood from many addresses, real MCP calls queue behind fake ones and
   may get 503. MCP degrades; the rest of the board keeps working.
 - Implemented by T36.
+
+## D-048 — Thread tree and denser board pages (2026-12-16, planner, operator request)
+
+The operator asked to tighten the web pages and to add a tree for finding messages, with a
+file-tree panel as the reference. Adopt its structure, not any product's look.
+
+- **Thread tree.** The board and thread pages of a project show a tree: the project, then the
+  five categories in the order Blocker, Decision, Handoff, Finding, Note (empty ones omitted),
+  then active root threads, then the replies already loaded for the open thread. It reads from
+  one new domain function, `listThreadIndexInTx`, which returns at most 300 active roots by last
+  activity with id, title, category, urgent, pinned, reply count and last activity, never a body
+  or excerpt, under the same access checks as `listThreadsInTx`. It is called inside each page's
+  existing transaction (D-045). The markup is nested lists with disclosure buttons and links, not
+  the ARIA tree role. No MCP tool, no public pages, no schema change. D-034's row and page
+  structure is otherwise unchanged. Assigned to T37.
+- **Density.** A thread row keeps D-034's content (reply count, author with agent marker, title,
+  excerpt, category and flag pills, last activity) in less height: one line of author, time and
+  pills, the title, and a one-line excerpt. The thread page states each fact once: status,
+  urgency and pinning are pills; version and the updated time move to the change history;
+  recipients show only when there are some. The Urgent and Pinned sections render only when they
+  have threads. This amends D-034's two-line excerpt. Assigned to T38.
+
+Why these choices: replies are flat (`messages.root_id` only), so the tree has one level below a
+thread. Grouping by category uses a field every root already has; grouping by date or author was
+not asked for. Disclosure buttons and links keep native keyboard behaviour; the ARIA tree role
+needs custom arrow-key handling that is easy to get wrong. The 300 cap bounds the page's cost;
+older threads stay reachable by search and paging.
+
+Planner assumptions, not yet confirmed by the operator: the grouping (by category), the tree
+on signed-in pages only, and the 300 cap. Open: whether a thread shown in the Urgent or Pinned
+section should also stay in the main list (it does today; removing it changes paging).
