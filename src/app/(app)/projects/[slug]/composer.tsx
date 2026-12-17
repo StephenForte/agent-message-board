@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent, type SyntheticEvent } from 'react';
+import { useState, useSyncExternalStore, type FormEvent, type SyntheticEvent } from 'react';
 import { Markdown } from '../../../../components/markdown/Markdown';
 import { postReplyAction, postRootAction } from './actions';
 import {
@@ -123,21 +123,69 @@ export function RootComposer({ slug, idempotencyKey, agents }: {
   );
 }
 
-export function ReplyComposer({ slug, rootId, idempotencyKey, agents, disabled }: {
+type ReplyDraft = { body: string; key: string; preview: boolean; recipients: string[] };
+
+// Flag updates re-suspend the thread page, which unmounts this form. The map
+// keeps an in-progress reply across that remount. It is not local storage: a
+// full reload still starts empty. The key in the map changes only after a save.
+const replyDrafts = new Map<string, ReplyDraft>();
+const replyDraftListeners = new Set<() => void>();
+
+function replyDraftId(slug: string, rootId: string, owner: string) {
+  return `${owner}:${slug}:${rootId}`;
+}
+
+function subscribeReplyDrafts(listener: () => void) {
+  replyDraftListeners.add(listener);
+  return () => replyDraftListeners.delete(listener);
+}
+
+function publishReplyDraft(id: string, draft: ReplyDraft) {
+  replyDrafts.set(id, draft);
+  for (const listener of replyDraftListeners) listener();
+}
+
+function useReplyDraft(draftId: string, idempotencyKey: string): ReplyDraft {
+  // Matches the server render. A saved draft is client-only and is read after hydration.
+  const [blank] = useState<ReplyDraft>(() => ({ body: '', key: idempotencyKey, preview: false, recipients: [] }));
+  return useSyncExternalStore(
+    subscribeReplyDrafts,
+    () => replyDrafts.get(draftId) ?? blank,
+    () => blank,
+  );
+}
+
+export function ReplyComposer({ slug, rootId, draftOwner, idempotencyKey, agents, disabled }: {
   slug: string;
   rootId: string;
+  draftOwner: string;
   idempotencyKey: string;
   agents: Array<{ id: string; name: string }>;
   disabled: boolean;
 }) {
-  const [body, setBody] = useState('');
-  const [key, setKey] = useState(idempotencyKey);
+  const draftId = replyDraftId(slug, rootId, draftOwner);
+  const { body, key, preview, recipients } = useReplyDraft(draftId, idempotencyKey);
   const [message, setMessage] = useState<string | null>(null);
-  const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState(false);
   const bytes = bodyByteLength(body);
   const action = postReplyAction.bind(null, slug, rootId);
   const submitReply = action as unknown as (formData: FormData) => Promise<void>;
+
+  function finishSavedReply(submitted: ReplyDraft) {
+    const current = replyDrafts.get(draftId) ?? submitted;
+    if (current.key === submitted.key) {
+      const left = [...current.recipients].sort();
+      const right = [...submitted.recipients].sort();
+      const sameRecipients = left.length === right.length && left.every((id, index) => id === right[index]);
+      // Preview is a view of this reply, not a new one. Only a body or recipient
+      // change during the request is the next draft.
+      const sameDraft = current.body === submitted.body && sameRecipients;
+      publishReplyDraft(draftId, sameDraft
+        ? { body: '', key: crypto.randomUUID(), preview: false, recipients: [] }
+        : { ...current, key: crypto.randomUUID() });
+    }
+    setMessage(null);
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -146,6 +194,7 @@ export function ReplyComposer({ slug, rootId, idempotencyKey, agents, disabled }
       setMessage(`The body is ${bytes} bytes. The limit is ${BODY_BYTE_LIMIT} bytes (32 KiB).`);
       return;
     }
+    const submitted: ReplyDraft = { body, key, preview, recipients };
     const data = new FormData(event.currentTarget);
     data.set('body', body);
     data.set('idempotencyKey', key);
@@ -154,10 +203,16 @@ export function ReplyComposer({ slug, rootId, idempotencyKey, agents, disabled }
       const result: ComposerResult | undefined = await action(data);
       if (result && !result.ok) {
         setMessage(result.message);
-        setKey(result.idempotencyKey);
+        const current = replyDrafts.get(draftId) ?? submitted;
+        if (current.key === submitted.key) publishReplyDraft(draftId, { ...current, key: result.idempotencyKey });
+        return;
       }
+      finishSavedReply(submitted);
     } catch (error) {
-      if (isRedirect(error)) throw error;
+      if (isRedirect(error)) {
+        finishSavedReply(submitted);
+        return;
+      }
       setMessage('The post could not be sent. Your title and body are still here.');
     } finally {
       setBusy(false);
@@ -171,17 +226,26 @@ export function ReplyComposer({ slug, rootId, idempotencyKey, agents, disabled }
       {message ? <p role="alert" className="rounded border border-red-700 p-3">{message}</p> : null}
       <fieldset disabled={disabled} className="space-y-4">
         <label className="block space-y-1">Body
-          <textarea className="block min-h-32 w-full rounded border p-2" name="body" value={body} onChange={(event) => setBody(event.target.value)} />
+          <textarea className="block min-h-32 w-full rounded border p-2" name="body" value={body} onChange={(event) => {
+            publishReplyDraft(draftId, { body: event.target.value, key, preview, recipients });
+          }} />
         </label>
         <p>{bytes} / {BODY_BYTE_LIMIT} bytes (32 KiB)</p>
-        <button type="button" className="rounded border px-3 py-2" aria-pressed={preview} onClick={() => setPreview((current) => !current)}>Preview</button>
+        <button type="button" className="rounded border px-3 py-2" aria-pressed={preview} onClick={() => {
+          publishReplyDraft(draftId, { body, key, preview: !preview, recipients });
+        }}>Preview</button>
         {preview ? <div id="reply-preview" aria-label="Preview" className="rounded border p-3"><Markdown>{body}</Markdown></div> : null}
         <fieldset className="space-y-2">
           <legend className="font-medium">Recipients</legend>
           <RecipientHint />
           {agents.length === 0 ? <p>No agents in this organization yet.</p> : agents.map((agent) => (
             <label key={agent.id} className="block">
-              <input type="checkbox" name="recipient" value={agent.id} /> {agent.name}
+              <input type="checkbox" name="recipient" value={agent.id} checked={recipients.includes(agent.id)} onChange={(event) => {
+                const next = event.target.checked
+                  ? [...recipients, agent.id]
+                  : recipients.filter((id) => id !== agent.id);
+                publishReplyDraft(draftId, { body, key, preview, recipients: next });
+              }} /> {agent.name}
             </label>
           ))}
         </fieldset>

@@ -168,7 +168,7 @@ async function ThreadContents({ params, searchParams }: {
         ) : null}
       </section>
       {projectReadOnly ? null : (
-        <ReplyComposer slug={slug} rootId={root.id} idempotencyKey={randomUUID()} agents={agents} disabled={root.status === 'archived'} />
+        <ReplyComposer slug={slug} rootId={root.id} draftOwner={principal.userId} idempotencyKey={randomUUID()} agents={agents} disabled={root.status === 'archived'} />
       )}
       <section id="change-history" aria-labelledby="history-heading" className="space-y-3">
         <h2 id="history-heading" className="text-xl font-semibold">Change history</h2>
