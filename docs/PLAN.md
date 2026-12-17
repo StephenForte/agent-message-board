@@ -107,7 +107,7 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T38 | Denser thread rows and thread header; Urgent and Pinned sections only when non-empty (D-048); UI only | 19 | T37 | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #60, `84692b6`) |
 | T39 | Reply form is ready for a second reply without a reload: `ReplyComposer` kept the old body and idempotency key after a successful reply, so a different second reply got `idempotency_conflict` (found in T38 review, planner probe); form only, no domain change | 20 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #62, `3299d29`), after one change request (`docs/briefs/T39-changes.md`) |
 | T40 | Admin pages look (D-049): compact organization rows, New organization behind a disclosure, tighter organization page, Site announcement restyled, signed-in name and Sign out in the admin header; one new read `getSiteAdminProfile`; no migration | 21 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #64, `87d00e6`) |
-| T41 | Lookup-limit integration test fails at random: `a waiter past 2 seconds…` asserts `elapsed >= 2_000` and a Node timer can fire 1 ms early (CI run 50147210912: 1999; planner measured 16 of 400 timers early). Also confirm or disprove a minute-boundary failure the T40 worker reported. Test file only; no product change, no migration | 22 | — | mid (claude-sonnet-5-5) | brief written 2026-12-17 (`docs/briefs/T41.md`); not dispatched |
+| T41 | Lookup-limit integration test fails at random: `a waiter past 2 seconds…` asserts `elapsed >= 2_000` and a Node timer can fire 1 ms early (CI run 50147210912: 1999; planner measured 16 of 400 timers early). Also confirm or disprove a minute-boundary failure the T40 worker reported. Test file only; no product change, no migration | 22 | — | mid (claude-sonnet-5-5) | approved 2026-12-17 (PR #66 at `6b1b66f`); awaiting merge |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
@@ -175,6 +175,16 @@ first, so D-019–D-024 and the briefs are on `main`. Wave 1 is serial and runs 
 - Changed checks are stricter: one more step (open the disclosure) and the renamed "Create organization" button; all assertions kept.
 - Screenshots of the list, organization page, Site announcement and organization Settings read at 1280 and 375. Not verified: staging, real devices.
 - Review: PR #64 comment 7819144792.
+
+### T41 review, PR #66 at `6b1b66f` (2026-12-17): approved
+
+- Base `main` `50a4da1`; one commit, one file (`tests/integration/credentials/lookup-limit.test.ts`, +27 −4); no `src/**` change.
+- Planner's scratch clone: lint and typecheck pass; unit 28 files / 158; integration 33 files / 197; the file 20 times in a row, 20 pass; 0 leftover `amb_%` databases and roles.
+- Cause 1 (timer fires early): bound changed `>= 2_000` → `>= 1_900`. Control: `TOKEN_LOOKUP_WAIT_MS = 1_000` → the test fails with `expected 1005 to be greater than or equal to 1900`.
+- Cause 2 (clock minute turns over mid-test): confirmed real. With the new `waitUnlessAddressWindowHolds()` call removed and the sequence started 8 ms before the minute, "twenty failures…" fails with `expected 401 to be 429`; with the call in place the same forced start passes.
+- Three test timeouts raised to fit the possible sleep (none → 25 s, none → 20 s, 20 s → 30 s). No assertion removed.
+- CI on `6b1b66f`: gate ×2, Semgrep, Trivy, Bugbot pass, no bot comments; patchhog ENOSPC (not required).
+- Not verified: many Linux CI runs. Review comment on PR #66.
 
 ## Integration order and predicted conflicts
 
