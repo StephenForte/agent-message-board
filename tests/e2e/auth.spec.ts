@@ -53,8 +53,9 @@ test('admin creates an organization, associates an owner, suspends and restores 
   await expect(page).toHaveURL(/\/no-organization$/);
   await page.goto('/admin');
   const name = `Created by admin ${newId()}`;
+  await page.getByText('New organization', { exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'New organization', exact: true }).click();
+  await page.getByRole('button', { name: 'Create organization', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/organizations\/[0-9a-f-]{36}$/);
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Suspend organization', exact: true }).click();
@@ -72,8 +73,9 @@ test('admin activation link is displayed once and invited user can claim it', as
   const admin = await seed({ admin: true }); const owner = await seed();
   await signIn(page, admin.email); await expect(page).toHaveURL(/\/no-organization$/);
   await page.goto('/admin'); const name = `Activation org ${newId()}`;
+  await page.getByText('New organization', { exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'New organization', exact: true }).click();
+  await page.getByRole('button', { name: 'Create organization', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/organizations\/[0-9a-f-]{36}$/);
   const invite = page.locator('form').filter({ has: page.getByRole('button', { name: 'Create invite link', exact: true }) });
   await invite.getByLabel('Invite email', { exact: true }).fill(owner.email);

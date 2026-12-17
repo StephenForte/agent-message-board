@@ -35,7 +35,7 @@ async function seed(options: { admin?: boolean; orgStatus?: 'active' | 'suspende
   }
 }
 
-async function seedOrganization(name: string, options: { slug?: string; ownerEmail?: string } = {}) {
+async function seedOrganization(name: string, options: { slug?: string; ownerEmail?: string; createdAt?: Date } = {}) {
   const runtime = createDatabase(process.env.AMB_E2E_DATABASE_URL!);
   const orgId = newId();
   const ownerId = newId();
@@ -45,7 +45,7 @@ async function seedOrganization(name: string, options: { slug?: string; ownerEma
     }
     await withOrgBootstrapTx(orgId, async (tx) => {
       await tx.insert(organizations).values({
-        id: orgId, name, status: 'active', slug: options.slug ?? null, ownerUserId: options.ownerEmail ? ownerId : null,
+        id: orgId, name, status: 'active', createdAt: options.createdAt, slug: options.slug ?? null, ownerUserId: options.ownerEmail ? ownerId : null,
       });
     }, runtime.db);
     return orgId;
@@ -64,9 +64,10 @@ async function signIn(page: Page, email: string) {
 
 async function createOrganization(page: Page, name: string, ownerEmail?: string) {
   await page.goto('/admin');
+  await page.getByText('New organization', { exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill(name);
   if (ownerEmail) await page.getByLabel('Owner email', { exact: true }).fill(ownerEmail);
-  await page.getByRole('button', { name: 'New organization', exact: true }).click();
+  await page.getByRole('button', { name: 'Create organization', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/organizations\/[0-9a-f-]{36}$/);
   return new URL(page.url()).pathname.split('/').at(-1)!;
 }
@@ -183,4 +184,103 @@ test('the list and an organization page do not scroll sideways at 375px', async 
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: 'tests/e2e/admin/screenshots/organization-375.png', fullPage: true });
+
+  await page.goto('/admin/announcement');
+  await expect(page.getByRole('heading', { name: 'Site announcement', exact: true })).toBeVisible();
+  await page.getByLabel('Title', { exact: true }).fill(name);
+  await page.getByLabel('Body', { exact: true }).fill(`${ownerEmail} /${slug}`);
+  await expect(page.getByRole('region', { name: 'Preview' })).toContainText(ownerEmail);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('desktop list fits at least ten complete rows and keeps single-line rows at most 56px tall', async ({ page }) => {
+  const admin = await seed({ admin: true });
+  const batch = `Density ${newId().slice(-12)}`;
+  // Keep this batch ahead of organizations created by other Playwright workers.
+  const createdAt = new Date(Date.now() + 60_000);
+  for (let index = 1; index <= 12; index++) {
+    await seedOrganization(`${batch} ${index}`, {
+      ownerEmail: `density-${index}-${newId()}@example.com`,
+      slug: `density-${index}-${newId().slice(-12)}`,
+      createdAt,
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, admin.email);
+  await page.goto('/admin');
+  const rows = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: new RegExp(`^${batch} `) }) });
+  await expect(rows).toHaveCount(12);
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeHidden();
+  await page.evaluate(() => document.fonts.ready);
+  const boxes = await rows.evaluateAll((items) => items.map((row) => {
+    const { top, bottom, height } = row.getBoundingClientRect();
+    return { top, bottom, height };
+  }));
+  const completeRows = boxes.filter(({ top, bottom }) => top >= 0 && bottom <= 800).length;
+  const tallestRow = Math.max(...boxes.map(({ height }) => height));
+  expect.soft(tallestRow, 'tallest single-line organization row').toBeLessThanOrEqual(56);
+  expect(completeRows, 'complete rows in the viewport').toBeGreaterThanOrEqual(10);
+});
+
+test('organization desktop controls fit above the fold and inputs fill their containers on mobile', async ({ page }) => {
+  const admin = await seed({ admin: true });
+  const orgId = await seedOrganization('Example Research', {
+    slug: `research-${newId().slice(0, 8)}`,
+    ownerEmail: `research-${newId()}@example.com`,
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, admin.email);
+  await page.goto(`/admin/organizations/${orgId}`);
+  const button = page.getByRole('button', { name: 'Suspend organization', exact: true });
+  await expect(button).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const box = (await button.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height, 'bottom of Suspend organization').toBeLessThanOrEqual(800);
+
+  const inputs = await page.getByRole('textbox').all();
+  expect(inputs).toHaveLength(2);
+  for (const input of inputs) {
+    expect((await input.boundingBox())?.width).toBeLessThanOrEqual(448);
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const input of inputs) {
+    const { width, containerWidth } = await input.evaluate((element) => ({
+      width: element.getBoundingClientRect().width,
+      containerWidth: element.parentElement!.getBoundingClientRect().width,
+    }));
+    expect(width).toBeCloseTo(containerWidth, 0);
+  }
+});
+
+test('the create form is hidden until opened and stays open after a failed submit', async ({ page }) => {
+  const admin = await seed({ admin: true });
+  await signIn(page, admin.email);
+  await page.goto('/admin');
+  const disclosure = page.locator('details').filter({ has: page.locator('summary', { hasText: /^New organization$/ }) });
+  const name = disclosure.getByLabel('Name', { exact: true });
+  const create = disclosure.getByRole('button', { name: 'Create organization', exact: true });
+  await expect(disclosure).toHaveJSProperty('open', false);
+  await expect(name).toBeHidden();
+  await expect(create).toBeHidden();
+  await disclosure.getByText('New organization', { exact: true }).click();
+  await expect(name).toBeVisible();
+  await name.fill('Invalid owner example');
+  await disclosure.getByLabel('Owner email', { exact: true }).fill(`${newId()}@example.com`);
+  await create.click();
+  await expect(disclosure.getByRole('alert')).toHaveText('Owner must be an existing verified user');
+  await expect(disclosure).toHaveJSProperty('open', true);
+  await expect(name).toBeVisible();
+  await expect(page).toHaveURL(/\/admin$/);
+});
+
+test('the admin header shows the signed-in name and can sign out without leaving admin first', async ({ page }) => {
+  const admin = await seed({ admin: true });
+  await signIn(page, admin.email);
+  await page.goto('/admin');
+  const header = page.getByRole('banner');
+  await expect(header.getByText('E2E user', { exact: true })).toBeVisible();
+  await header.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  expect((await page.goto('/admin'))?.status()).toBe(404);
 });
