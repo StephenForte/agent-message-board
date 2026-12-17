@@ -189,6 +189,15 @@ export async function listOrganizationsForAdmin(principal: Principal | null, dat
       .leftJoin(user, eq(user.id, organizations.ownerUserId)).orderBy(desc(organizations.createdAt), organizations.id);
   }, database);
 }
+export async function getSiteAdminProfile(principal: Principal | null): Promise<{ name: string }> {
+  return withSiteAdminTx(async (tx) => {
+    const admin = await assertSiteAdmin(tx, principal);
+    const [profile] = await tx.select({ name: user.name }).from(user).where(eq(user.id, admin.userId));
+    if (!profile) throw new DomainError('forbidden_or_not_found');
+    return profile;
+  });
+}
+
 export async function humanLanding(principal: HumanPrincipal, database = getDb()) {
   const [owned] = await database.select({ status: organizations.status }).from(organizations)
     .where(eq(organizations.ownerUserId, principal.userId));
