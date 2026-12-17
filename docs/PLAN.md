@@ -105,7 +105,7 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T36 | Token lookups limited before the database (D-047): at most 20 failed lookups per address per minute, at most 4 lookup transactions at once per process; covers `/api/mcp` and the announcement token route. From a security scan, confirmed by planner code trace | 18 | — | strong (claude-opus-5-5) | merged — PR #57 (`c31ccb4`) |
 | T37 | Thread tree on the board and thread pages: project → category → thread → loaded replies; new read `listThreadIndexInTx` (D-048); no migration | 19 | — | strong (claude-opus-5-5) | merged 2026-12-17 (PR #59, `2acb9ad`) |
 | T38 | Denser thread rows and thread header; Urgent and Pinned sections only when non-empty (D-048); UI only | 19 | T37 | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #60, `84692b6`) |
-| T39 | Reply form is ready for a second reply without a reload: `ReplyComposer` kept the old body and idempotency key after a successful reply, so a different second reply got `idempotency_conflict` (found in T38 review, planner probe); form only, no domain change | 20 | — | mid (claude-sonnet-5-5) | brief written 2026-12-17 (`docs/briefs/T39.md`); not dispatched |
+| T39 | Reply form is ready for a second reply without a reload: `ReplyComposer` kept the old body and idempotency key after a successful reply, so a different second reply got `idempotency_conflict` (found in T38 review, planner probe); form only, no domain change | 20 | — | mid (claude-sonnet-5-5) | PR #62 reviewed 2026-12-17 at `62dfdee`: changes requested (one item); change-request brief `docs/briefs/T39-changes.md` |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
@@ -149,6 +149,14 @@ first, so D-019–D-024 and the briefs are on `main`. Wave 1 is serial and runs 
 - **Wave 19 (thread tree and density, D-048)** — Operator request 2026-12-16. Read from main `40d12be`: replies are flat (`root_id` only); `listThreadsInTx` caps at 100 and carries excerpts, so the tree gets a lean read. T37 is strong because the new read is a grant boundary: RLS is per organization, the project grant filter is the domain's (`accessPrincipal(ctx)` + `assertProjectAccess`), and web tests alone cannot catch its absence. T38 is mid. Serial, not parallel: both edit `projects/[slug]/page.tsx` and `threads/[rootId]/page.tsx`. Trap for both: the tree adds a second link per thread title, and T38 removes text (`Category: …`, `Status: …`, `No urgent threads.`) that board.spec.ts asserts at lines 67, 97, 109, 125, 131, 333; each must be replaced by an assertion at least as strict. Review T38 on main with T37 merged, full e2e.
 - **T16** — Not dispatchable to an agent: requires the operator's four clients on two
   machines. Planner writes the checklist; operator records versions/OS.
+
+### T39 review, PR #62 at `62dfdee` (2026-12-17): changes requested
+
+- Blocking: the reply draft store is a module-level Map keyed by `slug:rootId`. Sign-out, sign-in and in-app navigation are client-side, so it survives. Probe with two people on one tab: the second member saw the owner's unsent draft. Fix proven in a scratch clone: person id in the draft id (`draftOwner={principal.userId}`); probe then read "" and the six new tests stayed green.
+- Verified on `62dfdee` in a scratch clone: base = main `59b607c`; scope clean; lint, typecheck, build, db:check pass; unit 158; integration 191; e2e 70. CI gate, Semgrep, Trivy pass; patchhog ENOSPC.
+- Probe, response lost after the server saved: one reply after retry. Control with a new key per submit: two replies, and the worker's double-submit test went red (the handoff reported it green under that change).
+- Control with main's `composer.tsx`: 5 of 6 new tests red, including the Mark-urgent draft test. The T39 brief's claim that the form stays mounted on a flag change was wrong; main already wiped the draft. The worker measured it and built a store that survives the remount.
+- Review comment: PR #62. Not checked: staging.
 
 ## Integration order and predicted conflicts
 
