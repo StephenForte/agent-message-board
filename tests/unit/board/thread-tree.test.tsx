@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, test } from 'vitest';
 import { ThreadTree } from '../../../src/components/board/thread-tree';
-import { buildThreadTree, type ThreadIndexRow } from '../../../src/components/board/thread-tree-model';
+import { buildThreadTree, ensureOpenThread, type ThreadIndexRow } from '../../../src/components/board/thread-tree-model';
 
 function row(overrides: Partial<ThreadIndexRow> & Pick<ThreadIndexRow, 'id' | 'category'>): ThreadIndexRow {
   return {
@@ -52,4 +52,25 @@ test('a hostile title is rendered as text', () => {
   expect(html).not.toContain('dangerouslySetInnerHTML');
   expect(html).toContain('Urgent');
   expect(html).toContain('Pinned');
+  const withCursor = renderToStaticMarkup(
+    <ThreadTree
+      projectId="project-1"
+      projectName="Pilot"
+      slug="pilot"
+      items={[row({ id: 'root-1', category: 'note', title: 'Counted' })]}
+      totalCount={1}
+      currentRootId="root-1"
+      replyCursor="cursor token"
+      replies={[{ id: 'reply-1', authorName: 'Ada', createdAt: '2026-01-02T00:00:00.000Z' }]}
+    />,
+  );
+  expect(withCursor).toContain('replyCursor=cursor+token#reply-reply-1');
+});
+
+test('the open thread stays in the tree when the index window omitted it', () => {
+  const older = row({ id: 'older', category: 'note', title: 'Older', lastActivityAt: '2020-01-01T00:00:00.000Z' });
+  const recent = row({ id: 'recent', category: 'note' });
+  expect(ensureOpenThread([recent], older).map((item) => item.id)).toEqual(['recent', 'older']);
+  expect(ensureOpenThread([recent], recent)).toEqual([recent]);
+  expect(ensureOpenThread([recent], null)).toEqual([recent]);
 });

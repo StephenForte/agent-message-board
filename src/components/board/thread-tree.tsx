@@ -34,6 +34,12 @@ function threadHref(slug: string, rootId: string): string {
   return `${projectHref(slug)}/threads/${encodeURIComponent(rootId)}`;
 }
 
+function replyLink(slug: string, rootId: string, replyId: string, replyCursor?: string): string {
+  const path = threadHref(slug, rootId);
+  const query = replyCursor ? `?${new URLSearchParams({ replyCursor }).toString()}` : '';
+  return `${path}${query}#reply-${replyId}`;
+}
+
 export function ThreadTree({
   projectId,
   projectName,
@@ -43,6 +49,7 @@ export function ThreadTree({
   currentRootId,
   currentCategory,
   replies,
+  replyCursor,
 }: {
   projectId: string;
   projectName: string;
@@ -52,12 +59,14 @@ export function ThreadTree({
   currentRootId?: string;
   currentCategory?: string;
   replies?: ThreadTreeReply[];
+  replyCursor?: string;
 }) {
   const groups = useMemo(() => buildThreadTree(items), [items]);
   const groupKey = groups.map((group) => group.category).join(',');
   // null matches the server: every present group starts open. Stored choices apply after mount.
   const [openIds, setOpenIds] = useState<string[] | null>(null);
   const [query, setQuery] = useState('');
+  const [hiddenWhileSearching, setHiddenWhileSearching] = useState<string[]>([]);
   const touched = useRef(false);
   useEffect(() => {
     if (touched.current) return;
@@ -83,6 +92,12 @@ export function ThreadTree({
   }
 
   function toggle(category: ThreadTreeCategory) {
+    if (needle) {
+      setHiddenWhileSearching((current) => current.includes(category)
+        ? current.filter((item) => item !== category)
+        : [...current, category]);
+      return;
+    }
     const next = new Set(open);
     if (next.has(category)) next.delete(category);
     else next.add(category);
@@ -92,14 +107,14 @@ export function ThreadTree({
   return (
     <nav aria-label="Threads in this project" className="space-y-3 p-3">
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="rounded border border-stone-300 px-2 py-1 text-sm" onClick={() => write([])}>Collapse all</button>
-        <button type="button" className="rounded border border-stone-300 px-2 py-1 text-sm" onClick={() => write(groups.map((group) => group.category))}>Expand all</button>
+        <button type="button" className="rounded border border-stone-300 px-2 py-1 text-sm" onClick={() => { if (needle) setHiddenWhileSearching(visible.map((group) => group.category)); else write([]); }}>Collapse all</button>
+        <button type="button" className="rounded border border-stone-300 px-2 py-1 text-sm" onClick={() => { if (needle) setHiddenWhileSearching([]); else write(groups.map((group) => group.category)); }}>Expand all</button>
       </div>
       <label className="block text-sm">
         Find a thread
         <input
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => { setQuery(event.target.value); setHiddenWhileSearching([]); }}
           className="mt-1 block w-full min-w-0 rounded border border-stone-300 bg-white px-2 py-1"
         />
       </label>
@@ -112,7 +127,7 @@ export function ThreadTree({
           {needle && visible.length === 0 ? <p className="mt-2 text-sm">No threads match.</p> : null}
           <ul className="mt-2 space-y-2">
             {visible.map((group) => {
-              const expanded = needle ? true : open.has(group.category);
+              const expanded = needle ? !hiddenWhileSearching.includes(group.category) : open.has(group.category);
               const panelId = `thread-tree-${projectId}-${group.category}`;
               return (
                 <li key={group.category}>
@@ -146,7 +161,7 @@ export function ThreadTree({
                               <ul className="mt-1 space-y-1">
                                 {replies.map((reply) => (
                                   <li key={reply.id} className="min-w-0">
-                                    <a className="block truncate text-xs underline" href={`${threadHref(slug, currentRootId ?? '')}#reply-${reply.id}`} title={`${reply.authorName} ${reply.createdAt}`}>
+                                    <a className="block truncate text-xs underline" href={replyLink(slug, currentRootId ?? '', reply.id, replyCursor)} title={`${reply.authorName} ${reply.createdAt}`}>
                                       {reply.authorName} · <time dateTime={reply.createdAt}>{reply.createdAt}</time>
                                     </a>
                                   </li>

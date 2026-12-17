@@ -13,6 +13,7 @@ import { ReplyComposer } from '../../composer';
 import { authorLabel, formatFlagState, projectPath, threadPath } from '../../composer-model';
 import { domainMessage } from '../../domain-message';
 import { loadHumanProject } from '../../load-project';
+import { ensureOpenThread } from '../../../../../../components/board/thread-tree-model';
 import { ThreadTreeFrame } from '../../thread-tree-frame';
 import { FlagControls } from './flags';
 import type { FlagSnapshot } from './actions';
@@ -109,10 +110,19 @@ async function ThreadContents({ params, searchParams }: {
       projectId={project.id}
       projectName={project.name}
       slug={slug}
-      items={loaded.index.items}
+      items={ensureOpenThread(loaded.index.items, root.status === 'active' ? {
+        id: root.id,
+        title: root.title ?? '',
+        category: root.category ?? 'note',
+        urgent: root.urgent === true,
+        pinned: root.pinned === true,
+        replyCount: thread.replyCount,
+        lastActivityAt: root.lastActivityAt ?? root.createdAt,
+      } : null)}
       totalCount={loaded.index.totalCount}
       currentRootId={root.id}
       currentCategory={root.category ?? 'note'}
+      replyCursor={replyCursor}
       replies={thread.replies.map((reply) => ({ id: reply.id, authorName: reply.authorDisplayName, createdAt: reply.createdAt }))}
     >
     <div id="thread-content" className="space-y-8">

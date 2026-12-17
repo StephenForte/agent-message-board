@@ -10,6 +10,7 @@ export function ThreadTreeFrame({
   currentRootId,
   currentCategory,
   replies,
+  replyCursor,
   children,
 }: {
   projectId: string;
@@ -20,6 +21,7 @@ export function ThreadTreeFrame({
   currentRootId?: string;
   currentCategory?: string;
   replies?: ThreadTreeReply[];
+  replyCursor?: string;
   children: React.ReactNode;
 }) {
   const tree = (
@@ -32,6 +34,7 @@ export function ThreadTreeFrame({
       currentRootId={currentRootId}
       currentCategory={currentCategory}
       replies={replies}
+      replyCursor={replyCursor}
     />
   );
   return (

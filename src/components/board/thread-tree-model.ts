@@ -42,3 +42,9 @@ export function buildThreadTree(items: ThreadIndexRow[]): ThreadTreeGroup[] {
     return [{ category, threads: [...threads].sort(byPinnedThenActivity) }];
   });
 }
+
+/** Keep the open active thread in the tree when it is older than the 300-root window. */
+export function ensureOpenThread(items: ThreadIndexRow[], open: ThreadIndexRow | null): ThreadIndexRow[] {
+  if (!open || items.some((item) => item.id === open.id)) return items;
+  return [...items, open];
+}
