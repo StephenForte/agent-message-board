@@ -177,9 +177,9 @@ export function ReplyComposer({ slug, rootId, idempotencyKey, agents, disabled }
       const left = [...current.recipients].sort();
       const right = [...submitted.recipients].sort();
       const sameRecipients = left.length === right.length && left.every((id, index) => id === right[index]);
-      const sameDraft = current.body === submitted.body && current.preview === submitted.preview && sameRecipients;
-      // A keystroke or a ticked recipient after this request left is the next reply.
-      // Keep it, and still retire the key this request used.
+      // Preview is a view of this reply, not a new one. Only a body or recipient
+      // change during the request is the next draft.
+      const sameDraft = current.body === submitted.body && sameRecipients;
       publishReplyDraft(draftId, sameDraft
         ? { body: '', key: crypto.randomUUID(), preview: false, recipients: [] }
         : { ...current, key: crypto.randomUUID() });

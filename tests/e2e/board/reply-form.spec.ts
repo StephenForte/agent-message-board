@@ -129,6 +129,29 @@ test('pressing Reply twice quickly saves one reply', async ({ page }) => {
   await expect(page.locator('#thread-content').getByRole('region', { name: /^Replies/ }).getByRole('article').filter({ hasText: body })).toHaveCount(1);
 });
 
+test('closing preview while a reply is saving still clears that reply', async ({ page }) => {
+  await openThread(page);
+  const form = replyForm(page);
+  const body = `Once ${newId()}`;
+  await form.getByLabel('Body').fill(body);
+  await form.getByRole('button', { name: 'Preview', exact: true }).click();
+  let release: (() => void) | undefined;
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    const payload = request.postData() ?? '';
+    const replyPost = request.method() === 'POST' && Boolean(request.headers()['next-action']) && payload.includes(body);
+    if (replyPost) await new Promise<void>((resolve) => { release = resolve; });
+    await route.continue();
+  });
+  await form.getByRole('button', { name: 'Reply', exact: true }).click({ noWaitAfter: true });
+  await expect.poll(() => release !== undefined).toBe(true);
+  await form.getByRole('button', { name: 'Preview', exact: true }).click();
+  release?.();
+  await expect(replyArticles(page).filter({ hasText: body })).toHaveCount(1);
+  await expect(form.getByLabel('Body')).toHaveValue('');
+  await expect(page.locator('#reply-preview')).toHaveCount(0);
+});
+
 test('a reply draft survives Mark urgent', async ({ page }) => {
   await openThread(page, { agent: 'reviewer' });
   const form = replyForm(page);
