@@ -67,6 +67,10 @@ export async function archiveThread(owner: { principal: () => HumanPrincipal }, 
   return updateRootFlags(owner.principal(), { rootId, expectedVersion, status: 'archived', idempotencyKey: newId() });
 }
 
+export async function restoreThread(owner: { principal: () => HumanPrincipal }, rootId: string, expectedVersion: number) {
+  return updateRootFlags(owner.principal(), { rootId, expectedVersion, status: 'active', idempotencyKey: newId() });
+}
+
 export async function archiveOwnedProject(owner: { principal: () => HumanPrincipal }, projectId: string) {
   return archiveProject(owner.principal(), projectId);
 }
