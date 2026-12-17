@@ -28,6 +28,10 @@ export const listInput = z.object({
 export const threadInput = z.object({
   rootId: id, replyLimit: z.number().int().min(1).max(100).default(20), replyCursor: z.string().max(8192).optional(),
 }).strict();
+export const threadIndexInput = z.object({
+  projectId: id,
+  limit: z.number().int().min(1).max(300).default(300),
+}).strict();
 export function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const result = schema.safeParse(input);
   if (!result.success) throw new DomainError('validation_failed');
@@ -41,3 +45,4 @@ export type PostReplyInput = z.input<typeof replyInput>;
 export type UpdateRootFlagsInput = z.input<typeof flagsInput>;
 export type ListThreadsInput = z.input<typeof listInput>;
 export type GetThreadInput = z.input<typeof threadInput>;
+export type ListThreadIndexInput = z.input<typeof threadIndexInput>;

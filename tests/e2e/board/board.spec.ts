@@ -92,7 +92,7 @@ test('archive hides a thread until the archived filter, and restore brings it ba
   const project = await seedProject(owner);
   const root = await postAs(owner.principal(), project.id, { title: 'Finished work', body: 'Done for now.' });
   await openBoard(page, owner.email, project.slug);
-  await page.getByRole('link', { name: 'Finished work', exact: true }).click();
+  await page.locator('#thread-list').getByRole('link', { name: 'Finished work', exact: true }).click();
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(page.getByText('Status: archived')).toBeVisible();
   await expect(page.locator('#change-history')).toContainText('status archived');
@@ -104,7 +104,7 @@ test('archive hides a thread until the archived filter, and restore brings it ba
   await boardFilters(page).getByLabel('Status', { exact: true }).selectOption('archived');
   await page.getByRole('button', { name: 'Apply filters', exact: true }).click();
   await expect(page.locator('#thread-list').getByRole('heading', { name: 'Finished work' })).toBeVisible();
-  await page.getByRole('link', { name: 'Finished work', exact: true }).click();
+  await page.locator('#thread-list').getByRole('link', { name: 'Finished work', exact: true }).click();
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.getByText('Status: active')).toBeVisible();
   await page.goto(`/projects/${project.slug}`);
@@ -225,7 +225,7 @@ test('an archived project is read-only', async ({ page }) => {
   await openBoard(page, owner.email, project.slug);
   await expect(page.getByRole('status').filter({ hasText: 'read-only' })).toBeVisible();
   await expect(page.locator('#new-root-form')).toHaveCount(0);
-  await page.getByRole('link', { name: 'Left in place', exact: true }).click();
+  await page.locator('#thread-list').getByRole('link', { name: 'Left in place', exact: true }).click();
   await expect(page.getByText('Still readable.')).toBeVisible();
   await expect(page.locator('#reply-form')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Archive', exact: true })).toHaveCount(0);

@@ -8,11 +8,12 @@ import { Markdown } from '../../../../../../components/markdown/Markdown';
 import { listAgentsInTx, listTokensInTx } from '../../../../../../domain/credentials';
 import { prefixLabel } from '../../../../tokens/format';
 import { DomainError, withOrgTx } from '../../../../../../domain/kernel';
-import { getThreadHistoryInTx, getThreadInTx } from '../../../../../../domain/messages';
+import { getThreadHistoryInTx, getThreadInTx, listThreadIndexInTx } from '../../../../../../domain/messages';
 import { ReplyComposer } from '../../composer';
 import { authorLabel, formatFlagState, projectPath, threadPath } from '../../composer-model';
 import { domainMessage } from '../../domain-message';
 import { loadHumanProject } from '../../load-project';
+import { ThreadTreeFrame } from '../../thread-tree-frame';
 import { FlagControls } from './flags';
 import type { FlagSnapshot } from './actions';
 
@@ -61,6 +62,7 @@ async function ThreadContents({ params, searchParams }: {
   const { principal, project } = await loadHumanProject(slug);
   // One transaction for every read after the project load (D-045).
   const loaded = await withOrgTx(principal, async (tx, ctx) => {
+    const index = await listThreadIndexInTx(tx, ctx, { projectId: project.id });
     let thread: Awaited<ReturnType<typeof getThreadInTx>>;
     try {
       thread = await getThreadInTx(tx, ctx, { rootId, replyLimit: 20, ...(replyCursor ? { replyCursor } : {}) });
@@ -73,7 +75,7 @@ async function ThreadContents({ params, searchParams }: {
         return { status: 'not_found' as const };
       }
       if (error instanceof DomainError && error.code === 'invalid_cursor') {
-        return { status: 'invalid_cursor' as const, error };
+        return { status: 'invalid_cursor' as const, error, index };
       }
       throw error;
     }
@@ -84,15 +86,17 @@ async function ThreadContents({ params, searchParams }: {
     const agents = principal.role === 'owner'
       ? (await listAgentsInTx(tx, ctx)).map((agent) => ({ id: agent.id, name: agent.name }))
       : [];
-    return { status: 'ok' as const, thread, history, tokenRows, agents };
+    return { status: 'ok' as const, thread, history, tokenRows, agents, index };
   });
   if (loaded.status === 'not_found') notFound();
   if (loaded.status === 'invalid_cursor') {
     return (
+      <ThreadTreeFrame projectId={project.id} projectName={project.name} slug={slug} items={loaded.index.items} totalCount={loaded.index.totalCount}>
       <div role="alert" className="space-y-2">
         <p>{domainMessage(loaded.error)}</p>
         <a className="underline" href={threadPath(slug, rootId)}>Start again from the first replies</a>
       </div>
+      </ThreadTreeFrame>
     );
   }
   const { thread, history, tokenRows, agents } = loaded;
@@ -101,6 +105,16 @@ async function ThreadContents({ params, searchParams }: {
   const snapshot = root.status === 'active' || root.status === 'archived' ? flagSnapshot(root.status, root.urgent, root.pinned, root.version) : null;
   const projectReadOnly = project.status === 'archived';
   return (
+    <ThreadTreeFrame
+      projectId={project.id}
+      projectName={project.name}
+      slug={slug}
+      items={loaded.index.items}
+      totalCount={loaded.index.totalCount}
+      currentRootId={root.id}
+      currentCategory={root.category ?? 'note'}
+      replies={thread.replies.map((reply) => ({ id: reply.id, authorName: reply.authorDisplayName, createdAt: reply.createdAt }))}
+    >
     <div id="thread-content" className="space-y-8">
       <p><a className="underline" href={projectPath(slug)}>Back to the board</a></p>
       <article className="space-y-3 rounded-lg border border-stone-200 bg-white p-4">
@@ -131,7 +145,7 @@ async function ThreadContents({ params, searchParams }: {
       <section className="space-y-4" aria-labelledby="replies-heading">
         <h2 id="replies-heading" className="text-xl font-semibold">Replies ({thread.replyCount})</h2>
         {thread.replies.length === 0 ? <p>No replies yet.</p> : thread.replies.map((reply) => (
-          <article key={reply.id} className="space-y-2 rounded-lg border border-stone-200 bg-white p-4">
+          <article id={`reply-${reply.id}`} key={reply.id} className="scroll-mt-24 space-y-2 rounded-lg border border-stone-200 bg-white p-4">
             <AuthorBlock kind={reply.authorKind} name={reply.authorDisplayName} tokenId={reply.authorTokenId} prefixes={prefixes} />
             <p><TimeStamp iso={reply.createdAt} /></p>
             {reply.recipients.length > 0 ? (
@@ -163,5 +177,6 @@ async function ThreadContents({ params, searchParams }: {
         )}
       </section>
     </div>
+    </ThreadTreeFrame>
   );
 }

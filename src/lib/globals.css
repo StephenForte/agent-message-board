@@ -5,6 +5,19 @@
   outline-offset: 2px;
 }
 
+@media (min-width: 1024px) {
+  /* Chromium hides a closed details panel with ::details-content, not the child.
+     At this width the tree is a column, so show that panel and keep the summary off. */
+  details.thread-tree::details-content {
+    display: block;
+    content-visibility: visible;
+  }
+
+  details.thread-tree:not([open]) > .thread-tree-panel {
+    display: block;
+  }
+}
+
 .excerpt-clamp {
   display: -webkit-box;
   -webkit-line-clamp: 2;
