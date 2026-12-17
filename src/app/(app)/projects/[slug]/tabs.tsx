@@ -37,12 +37,12 @@ function tabQuery(filters: BoardFilters, tab: BoardTab): BoardFilters {
 
 export function BoardTabs({ slug, filters }: { slug: string; filters: BoardFilters }) {
   const current = currentBoardTab(filters);
-  return <nav aria-label="Thread views" className="flex gap-1 overflow-x-auto border-b border-stone-200">
+  return <nav aria-label="Thread views" className="flex max-w-full gap-1 overflow-x-auto border-b border-stone-200">
     {tabs.map((tab) => {
       const selected = current === tab.id;
       return <a key={tab.id} href={`${projectPath(slug)}${boardSearchParams(tabQuery(filters, tab.id))}`}
         aria-current={selected ? 'page' : undefined}
-        className={`shrink-0 px-3 py-2 text-sm ${selected ? 'border-b-2 border-blue-800 font-semibold text-stone-950' : 'text-stone-600'}`}>{tab.label}</a>;
+        className={`shrink-0 px-2 py-1.5 text-sm ${selected ? 'border-b-2 border-blue-800 font-semibold text-stone-950' : 'text-stone-600'}`}>{tab.label}</a>;
     })}
   </nav>;
 }

@@ -88,7 +88,11 @@ test('a thread row is one link whose accessible name is the title', () => {
     pinned: true,
     authorKind: 'agent',
   })} headingId="thread-list-root-1" />);
-  expect(html).toContain('aria-label="Habitat notes"');
+  expect(html).toContain('aria-describedby="thread-list-root-1-replies"');
+  expect(html).toMatch(/id="thread-list-root-1-replies"[^>]*aria-hidden="true"[^>]*>.*>3<.*>Replies</);
+  expect(html).toMatch(/<h3 id="thread-list-root-1"[^>]*>Habitat notes<\/h3>/);
+  expect(html).toContain('Ada Lovelace');
+  expect(html).toContain('[click](https://example.test)');
   expect(html).toContain('href="/projects/pilot/threads/root-1"');
   expect(html).toContain('id="thread-list-root-1"');
   expect(html).toContain('Habitat notes');

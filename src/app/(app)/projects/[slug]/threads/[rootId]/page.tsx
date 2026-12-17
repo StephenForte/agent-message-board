@@ -23,17 +23,30 @@ function flagSnapshot(status: 'active' | 'archived', urgent: boolean | null, pin
   return { status, urgent, pinned, version };
 }
 
-function AuthorBlock({ kind, name, tokenId, prefixes }: {
+function MessageHeader({ kind, name, tokenId, prefixes, createdAt, children }: {
   kind: string;
   name: string;
   tokenId: string | null;
   prefixes: Map<string, string>;
+  createdAt: string;
+  children?: React.ReactNode;
 }) {
   const prefix = kind === 'agent' && tokenId ? prefixes.get(tokenId) : undefined;
-  return <div className="space-y-1">
-    <Avatar name={name} kind={kind} />
-    <p>{authorLabel(kind, name)}</p>
-    {prefix ? <p>Token prefix {prefixLabel(prefix)}</p> : null}
+  return <header className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-stone-600">
+    <Avatar name={name} kind={kind} compact label={authorLabel(kind, name)} />
+    {prefix ? <span>Token prefix {prefixLabel(prefix)}</span> : null}
+    <span className="shrink-0 text-xs">Posted <TimeStamp iso={createdAt} /></span>
+    {children}
+  </header>;
+}
+
+function Recipients({ recipients }: { recipients: { id: string; name: string }[] }) {
+  if (recipients.length === 0) return null;
+  return <div className="flex flex-wrap gap-x-2 text-sm">
+    <span aria-hidden="true" className="font-medium">Recipients</span>
+    <ul aria-label="Recipients" className="flex min-w-0 flex-wrap gap-x-2">
+      {recipients.map((recipient) => <li key={recipient.id} className="min-w-0 break-words">{recipient.name}</li>)}
+    </ul>
   </div>;
 }
 
@@ -125,42 +138,28 @@ async function ThreadContents({ params, searchParams }: {
       replyCursor={replyCursor}
       replies={thread.replies.map((reply) => ({ id: reply.id, authorName: reply.authorDisplayName, createdAt: reply.createdAt }))}
     >
-    <div id="thread-content" className="space-y-8">
+    <div id="thread-content" className="space-y-4">
       <p><a className="underline" href={projectPath(slug)}>Back to the board</a></p>
-      <article className="space-y-3 rounded-lg border border-stone-200 bg-white p-4">
-        <h2 className="text-2xl font-semibold break-words">{root.title}</h2>
-        <AuthorBlock kind={root.authorKind} name={root.authorDisplayName} tokenId={root.authorTokenId} prefixes={prefixes} />
-        <p>Category: {root.category ?? 'note'}</p>
-        <p className="flex flex-wrap gap-1.5">
+      <article className="space-y-2 rounded-lg border border-stone-200 bg-white p-3">
+        <h2 className="break-words text-2xl font-semibold">{root.title}</h2>
+        <MessageHeader kind={root.authorKind} name={root.authorDisplayName} tokenId={root.authorTokenId} prefixes={prefixes} createdAt={root.createdAt}>
           <CategoryPill category={root.category ?? 'note'} />
           {root.urgent ? <FlagPill>Urgent</FlagPill> : null}
           {root.pinned ? <FlagPill>Pinned</FlagPill> : null}
-        </p>
-        <ul aria-label="Flags">
-          <li>Status: {root.status}</li>
-          <li>Urgent: {root.urgent ? 'yes' : 'no'}</li>
-          <li>Pinned: {root.pinned ? 'yes' : 'no'}</li>
-          <li>Version: {root.version}</li>
-        </ul>
-        <p>Posted <TimeStamp iso={root.createdAt} /></p>
-        <p>Updated <TimeStamp iso={root.updatedAt} /></p>
-        {root.recipients.length > 0 ? (
-          <ul aria-label="Recipients">{root.recipients.map((recipient) => <li key={recipient.id}>{recipient.name}</li>)}</ul>
-        ) : <p>No recipients</p>}
+          {root.status === 'archived' ? <FlagPill>Archived</FlagPill> : null}
+        </MessageHeader>
+        <Recipients recipients={root.recipients} />
         <div className="break-words"><Markdown>{root.body}</Markdown></div>
       </article>
       {snapshot && !projectReadOnly ? (
         <FlagControls slug={slug} rootId={root.id} snapshot={snapshot} keys={{ urgent: randomUUID(), pinned: randomUUID(), status: randomUUID() }} />
       ) : null}
-      <section className="space-y-4" aria-labelledby="replies-heading">
+      <section className="space-y-2" aria-labelledby="replies-heading">
         <h2 id="replies-heading" className="text-xl font-semibold">Replies ({thread.replyCount})</h2>
         {thread.replies.length === 0 ? <p>No replies yet.</p> : thread.replies.map((reply) => (
-          <article id={`reply-${reply.id}`} key={reply.id} className="scroll-mt-24 space-y-2 rounded-lg border border-stone-200 bg-white p-4">
-            <AuthorBlock kind={reply.authorKind} name={reply.authorDisplayName} tokenId={reply.authorTokenId} prefixes={prefixes} />
-            <p><TimeStamp iso={reply.createdAt} /></p>
-            {reply.recipients.length > 0 ? (
-              <ul aria-label="Recipients">{reply.recipients.map((recipient) => <li key={recipient.id}>{recipient.name}</li>)}</ul>
-            ) : <p>No recipients</p>}
+          <article id={`reply-${reply.id}`} key={reply.id} className="scroll-mt-24 space-y-2 rounded-lg border border-stone-200 bg-white p-3">
+            <MessageHeader kind={reply.authorKind} name={reply.authorDisplayName} tokenId={reply.authorTokenId} prefixes={prefixes} createdAt={reply.createdAt} />
+            <Recipients recipients={reply.recipients} />
             <div className="break-words"><Markdown>{reply.body}</Markdown></div>
           </article>
         ))}
@@ -173,6 +172,7 @@ async function ThreadContents({ params, searchParams }: {
       )}
       <section id="change-history" aria-labelledby="history-heading" className="space-y-3">
         <h2 id="history-heading" className="text-xl font-semibold">Change history</h2>
+        <p className="text-sm text-stone-600">Version {root.version} · Updated <TimeStamp iso={root.updatedAt} /></p>
         {history.length === 0 ? <p>No flag or lifecycle changes yet.</p> : (
           <ol className="space-y-2">
             {history.map((row) => (
