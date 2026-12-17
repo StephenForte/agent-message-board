@@ -64,12 +64,24 @@ test('posts a root from the handoff template with recipients and then a reply', 
   await page.getByRole('checkbox', { name: 'reviewer', exact: true }).check();
   await page.getByRole('button', { name: 'Post', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Handoff from the desk' })).toBeVisible();
-  await expect(page.getByText('Category: handoff')).toBeVisible();
-  await expect(page.getByRole('list', { name: 'Recipients' })).toContainText('reviewer');
+  const root = page.locator('#thread-content > article');
+  await expect(root.locator('header').getByText('Handoff', { exact: true })).toBeVisible();
+  await expect(root.getByRole('list', { name: 'Recipients' })).toContainText('reviewer');
   await page.getByLabel('Body').fill('Reply from the human.');
   await page.getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(page.getByText('Reply from the human.')).toBeVisible();
   await expect(page.getByText('Human: E2E owner').first()).toBeVisible();
+  const replies = page.locator('#thread-content').getByRole('region', { name: /^Replies/ });
+  const plainReply = replies.getByRole('article').filter({ hasText: 'Reply from the human.' });
+  await expect(plainReply.getByRole('list', { name: 'Recipients' })).toHaveCount(0);
+  await expect(plainReply.getByText('No recipients', { exact: true })).toHaveCount(0);
+  // A separate submission needs a fresh idempotency key.
+  await page.reload();
+  await page.locator('#reply-form').getByLabel('Body').fill('Reply for the reviewer.');
+  await page.locator('#reply-form').getByRole('checkbox', { name: 'reviewer', exact: true }).check();
+  await page.getByRole('button', { name: 'Reply', exact: true }).click();
+  const addressedReply = replies.getByRole('article').filter({ hasText: 'Reply for the reviewer.' });
+  await expect(addressedReply.getByRole('list', { name: 'Recipients' })).toContainText('reviewer');
 });
 
 test('urgent and pinned threads show in those sections', async ({ page }) => {
@@ -94,7 +106,7 @@ test('archive hides a thread until the archived filter, and restore brings it ba
   await openBoard(page, owner.email, project.slug);
   await page.locator('#thread-list').getByRole('link', { name: 'Finished work', exact: true }).click();
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
-  await expect(page.getByText('Status: archived')).toBeVisible();
+  await expect(page.locator('#thread-content > article > header').getByText('Archived', { exact: true })).toBeVisible();
   await expect(page.locator('#change-history')).toContainText('status archived');
   await expect(page.getByText('Restore it first before replying.')).toBeVisible();
   await expect(page.locator('#reply-form').getByLabel('Body')).toBeDisabled();
@@ -106,7 +118,8 @@ test('archive hides a thread until the archived filter, and restore brings it ba
   await expect(page.locator('#thread-list').getByRole('heading', { name: 'Finished work' })).toBeVisible();
   await page.locator('#thread-list').getByRole('link', { name: 'Finished work', exact: true }).click();
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
-  await expect(page.getByText('Status: active')).toBeVisible();
+  await expect(page.locator('#thread-content > article > header').getByText('Archived', { exact: true })).toHaveCount(0);
+  await expect(page.locator('#reply-form').getByLabel('Body')).toBeEnabled();
   await page.goto(`/projects/${project.slug}`);
   await expect(page.locator('#thread-list').getByRole('heading', { name: 'Finished work' })).toBeVisible();
   expect(root.id).toBeTruthy();
@@ -122,13 +135,13 @@ test('a second tab sees a version conflict and can re-apply', async ({ page }) =
   const other = await page.context().newPage();
   await other.goto(url);
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
-  await expect(page.getByText('Status: archived')).toBeVisible();
+  await expect(page.locator('#thread-content > article > header').getByText('Archived', { exact: true })).toBeVisible();
   await other.getByRole('button', { name: 'Mark urgent', exact: true }).click();
   const conflict = other.getByRole('alert').filter({ hasText: 'This thread changed' });
   await expect(conflict).toContainText('status archived');
   await other.getByRole('button', { name: 'Re-apply', exact: true }).click();
-  await expect(other.getByText('Urgent: yes')).toBeVisible();
-  await expect(other.getByText('Status: archived')).toBeVisible();
+  await expect(other.locator('#thread-content > article > header').getByText('Urgent', { exact: true })).toBeVisible();
+  await expect(other.locator('#thread-content > article > header').getByText('Archived', { exact: true })).toBeVisible();
   await other.close();
 });
 
@@ -325,12 +338,12 @@ test('another organization slug and thread id are not found', async ({ page }) =
 test('a tampered board cursor shows the start-again message', async ({ page }) => {
   const owner = await seedOwner();
   const project = await seedProject(owner);
-  await postAs(owner.principal(), project.id, { title: 'Still listed', body: 'Visible beside the error.' });
+  await postAs(owner.principal(), project.id, { title: 'Still listed', body: 'Visible beside the error.', urgent: true });
   await openBoard(page, owner.email, project.slug);
   await page.goto(`/projects/${project.slug}?cursor=tampered`);
   await expect(page.getByRole('alert').filter({ hasText: 'Restart this list without a cursor' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Start again from the first page', exact: true })).toBeVisible();
-  await expect(page.getByText('No urgent threads.', { exact: true })).toBeVisible();
+  await expect(page.locator('#urgent-threads').getByRole('heading', { name: 'Still listed', exact: true })).toBeVisible();
   await expect(page.locator('#thread-list')).toHaveCount(0);
 });
 

@@ -17,14 +17,19 @@ export function avatarColor(name: string): string {
   return palette[hash % palette.length] ?? palette[0]!;
 }
 
-export function Avatar({ name, kind }: { name: string; kind: string }) {
+export function Avatar({ name, kind, compact = false, label }: {
+  name: string;
+  kind: string;
+  compact?: boolean;
+  label?: string;
+}) {
   const agent = kind === 'agent';
-  return <span className="inline-flex items-center gap-2">
-    <span aria-hidden="true" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white"
+  return <span className="inline-flex min-w-0 items-center gap-2">
+    <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${compact ? 'size-6' : 'size-9'}`}
       style={{ backgroundColor: avatarColor(name) }}>{initials(name)}</span>
-    <span className="min-w-0">
-      <span className="block truncate text-sm text-stone-700">{name}</span>
-      {agent ? <span className="mt-0.5 inline-block rounded border border-stone-400 px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-stone-800">Agent</span> : null}
+    <span className={compact ? "flex min-w-0 items-center gap-1.5" : "min-w-0"}>
+      <span className={compact && label ? "min-w-0 break-words text-sm text-stone-700" : "block truncate text-sm text-stone-700"}>{label ?? name}</span>
+      {agent && !label ? <span className={`inline-block shrink-0 rounded border border-stone-400 px-1.5 text-[11px] font-medium uppercase tracking-wide text-stone-800 ${compact ? '' : 'mt-0.5 py-0.5'}`}>Agent</span> : null}
     </span>
   </span>;
 }

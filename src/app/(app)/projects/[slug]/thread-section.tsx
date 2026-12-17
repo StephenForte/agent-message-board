@@ -26,7 +26,7 @@ export function toThreadRow(slug: string, item: ListedItem, projectLabel?: strin
 export function ThreadSection({ id, title, empty, threads, slug, filters, more }: {
   id: string;
   title: string;
-  empty: string;
+  empty?: string;
   threads: Listed;
   slug: string;
   filters: BoardFilters;
@@ -34,9 +34,9 @@ export function ThreadSection({ id, title, empty, threads, slug, filters, more }
 }) {
   const headingId = `${id}-heading`;
   return (
-    <section id={id} aria-labelledby={headingId} className="space-y-3">
+    <section id={id} aria-labelledby={headingId} className="space-y-2">
       <h2 id={headingId} className="text-xl font-semibold">{title}</h2>
-      {threads.items.length === 0 ? <p>{empty}</p> : (
+      {threads.items.length === 0 ? (empty ? <p>{empty}</p> : null) : (
         <ThreadList labelledBy={headingId}>
           {threads.items.map((item) => (
             <li key={item.id}>
