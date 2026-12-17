@@ -69,30 +69,32 @@ async function BoardContents({ params, searchParams }: {
   const cleared: BoardFilters = { ...filters, cursor: undefined };
   return (
     <ThreadTreeFrame projectId={project.id} projectName={project.name} slug={slug} items={index.items} totalCount={index.totalCount}>
-    <div id="board-content" className="space-y-8">
-      <a className="underline" href={`${projectPath(slug)}/briefing`}>View agent briefing</a>
+    <div id="board-content" className="space-y-4">
       {announcement ? <section aria-label="Project announcement" className="space-y-2 rounded-lg border border-stone-200 bg-white p-4">
         <h2 className="text-xl font-semibold">Project announcement</h2>
         <h3 className="font-medium">{announcement.title}</h3>
         <Markdown>{announcement.body}</Markdown>
         <p className="text-sm text-stone-500">Version {announcement.version} · Human, {announcement.authorDisplayName} · <time dateTime={announcement.updatedAt.toISOString()}>{announcement.updatedAt.toLocaleString('en-US', { timeZone: 'UTC' })} UTC</time></p>
       </section> : null}
-      <BoardTabs slug={slug} filters={filters} />
-      <details className="rounded-lg border border-stone-200 bg-white" {...(filtersAreDefault(filters) ? {} : { open: true })}>
-        <summary className="cursor-pointer px-4 py-3 font-medium">Filters</summary>
-        <div className="px-4 pb-4">
-          <Filters slug={slug} filters={filters} agents={agents} />
-        </div>
-      </details>
-      {project.status === 'active' ? (
-        <RootComposer slug={slug} idempotencyKey={randomUUID()} agents={agents} />
-      ) : null}
-      {urgent ? (
-        <ThreadSection id="urgent-threads" title="Urgent" empty="No urgent threads." threads={urgent} slug={slug} filters={filters}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <a className="text-sm underline" href={`${projectPath(slug)}/briefing`}>View agent briefing</a>
+        <BoardTabs slug={slug} filters={filters} />
+        <details className="min-w-0 rounded-lg border border-stone-200 bg-white open:w-full" {...(filtersAreDefault(filters) ? {} : { open: true })}>
+          <summary className="cursor-pointer px-3 py-1.5 text-sm font-medium">Filters</summary>
+          <div className="px-4 pb-4">
+            <Filters slug={slug} filters={filters} agents={agents} />
+          </div>
+        </details>
+        {project.status === 'active' ? (
+          <RootComposer slug={slug} idempotencyKey={randomUUID()} agents={agents} />
+        ) : null}
+      </div>
+      {urgent?.items.length ? (
+        <ThreadSection id="urgent-threads" title="Urgent" threads={urgent} slug={slug} filters={filters}
           more={{ label: 'More urgent threads', filters: { ...cleared, urgent: true } }} />
       ) : null}
-      {pinned ? (
-        <ThreadSection id="pinned-threads" title="Pinned" empty="No pinned threads." threads={pinned} slug={slug} filters={filters}
+      {pinned?.items.length ? (
+        <ThreadSection id="pinned-threads" title="Pinned" threads={pinned} slug={slug} filters={filters}
           more={{ label: 'More pinned threads', filters: { ...cleared, pinned: true } }} />
       ) : null}
       {listError ? (

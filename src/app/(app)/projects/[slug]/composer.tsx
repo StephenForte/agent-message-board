@@ -76,8 +76,8 @@ export function RootComposer({ slug, idempotencyKey, agents }: {
 
   const submitRoot = postRootAction.bind(null, slug) as unknown as (formData: FormData) => Promise<void>;
   return (
-    <details open={open} onToggle={onToggle} className="rounded-lg border border-stone-200 bg-white">
-      <summary className="cursor-pointer px-4 py-3 font-medium">New post</summary>
+    <details open={open} onToggle={onToggle} className="min-w-0 rounded-lg border border-stone-200 bg-white open:w-full">
+      <summary className="cursor-pointer px-3 py-1.5 text-sm font-medium">New post</summary>
       <div className="px-4 pb-4">
     <form id="new-root-form" action={submitRoot} onSubmit={onSubmit} className="space-y-4 rounded border p-4">
       <h2 className="text-xl font-semibold">New thread</h2>
