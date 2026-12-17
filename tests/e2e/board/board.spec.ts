@@ -75,8 +75,6 @@ test('posts a root from the handoff template with recipients and then a reply', 
   const plainReply = replies.getByRole('article').filter({ hasText: 'Reply from the human.' });
   await expect(plainReply.getByRole('list', { name: 'Recipients' })).toHaveCount(0);
   await expect(plainReply.getByText('No recipients', { exact: true })).toHaveCount(0);
-  // A separate submission needs a fresh idempotency key.
-  await page.reload();
   await page.locator('#reply-form').getByLabel('Body').fill('Reply for the reviewer.');
   await page.locator('#reply-form').getByRole('checkbox', { name: 'reviewer', exact: true }).check();
   await page.getByRole('button', { name: 'Reply', exact: true }).click();
