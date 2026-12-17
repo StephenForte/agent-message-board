@@ -4,7 +4,7 @@ import { Markdown } from '../../../../components/markdown/Markdown';
 import { getProjectAnnouncementInTx } from '../../../../domain/announcements';
 import { listAgentsInTx } from '../../../../domain/credentials';
 import { DomainError, withOrgTx } from '../../../../domain/kernel';
-import { listThreadsInTx } from '../../../../domain/messages';
+import { listThreadIndexInTx, listThreadsInTx } from '../../../../domain/messages';
 import {
   boardSearchParams, filtersAreDefault, parseBoardQuery, projectPath, toListInput, type BoardFilters,
 } from './composer-model';
@@ -14,6 +14,7 @@ import { loadHumanProject } from './load-project';
 import { RootComposer } from './composer';
 import { BoardTabs } from './tabs';
 import { ThreadSection } from './thread-section';
+import { ThreadTreeFrame } from './thread-tree-frame';
 
 export default function BoardPage(props: {
   params: Promise<{ slug: string }>;
@@ -39,6 +40,7 @@ async function BoardContents({ params, searchParams }: {
   // One transaction for every read after the project load (D-045). Statements stay
   // sequential: a transaction client cannot run them concurrently.
   const loaded = await withOrgTx(principal, async (tx, ctx) => {
+    const index = await listThreadIndexInTx(tx, ctx, { projectId: project.id });
     // Agent roster is owner-only (D-039); members still post with empty recipient hints.
     const agents = principal.role === 'owner'
       ? (await listAgentsInTx(tx, ctx)).map((agent) => ({ id: agent.id, name: agent.name }))
@@ -61,11 +63,12 @@ async function BoardContents({ params, searchParams }: {
       if (error instanceof DomainError && (error.code === 'invalid_cursor' || error.code === 'validation_failed')) listError = domainMessage(error);
       else throw error;
     }
-    return { agents, announcement, urgent, pinned, threads, listError };
+    return { agents, announcement, urgent, pinned, threads, listError, index };
   });
-  const { agents, announcement, urgent, pinned, threads, listError } = loaded;
+  const { agents, announcement, urgent, pinned, threads, listError, index } = loaded;
   const cleared: BoardFilters = { ...filters, cursor: undefined };
   return (
+    <ThreadTreeFrame projectId={project.id} projectName={project.name} slug={slug} items={index.items} totalCount={index.totalCount}>
     <div id="board-content" className="space-y-8">
       <a className="underline" href={`${projectPath(slug)}/briefing`}>View agent briefing</a>
       {announcement ? <section aria-label="Project announcement" className="space-y-2 rounded-lg border border-stone-200 bg-white p-4">
@@ -102,5 +105,6 @@ async function BoardContents({ params, searchParams }: {
           empty={filtersAreDefault(filters) ? 'No threads yet. Post the first note.' : 'No threads match these filters.'} />
       ) : null}
     </div>
+    </ThreadTreeFrame>
   );
 }

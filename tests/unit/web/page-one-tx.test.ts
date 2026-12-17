@@ -15,6 +15,7 @@ const wrappers = [
   'listAgents',
   'getProjectAnnouncement',
   'listThreads',
+  'listThreadIndex',
   'getThread',
   'getThreadHistory',
   'listTokens',

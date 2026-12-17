@@ -6,9 +6,10 @@ Public imports: `src/domain/messages`.
 - `postReply(principal, input)` derives project from the locked root. No project or author argument is accepted.
 - `updateRootFlags(principal, input)` sets explicit status/flags with `expectedVersion`.
 - `listThreads(principal, input)` / `listThreadsInTx(tx, ctx, input)` return `{ items, totalCount, nextCursor }`.
+- `listThreadIndex(principal, input)` / `listThreadIndexInTx(tx, ctx, input)` return `{ items, totalCount }` for one project: at most 300 active roots (id, title, category, urgent, pinned, replyCount, lastActivityAt), never a body or excerpt.
 - `getThread(principal, input)` / `getThreadInTx(tx, ctx, input)` return `{ root, project, replies, replyCount, nextReplyCursor }`.
 - `getThreadHistory(principal, rootId)` / `getThreadHistoryInTx(tx, ctx, rootId)` return flag/lifecycle audit rows, ordered by creation time and ID, including actor IDs, interface, request ID, before/after, and UTC timestamp.
-- Input types: `PostRootInput`, `PostReplyInput`, `UpdateRootFlagsInput`, `ListThreadsInput`, `GetThreadInput`.
+- Input types: `PostRootInput`, `PostReplyInput`, `UpdateRootFlagsInput`, `ListThreadsInput`, `ListThreadIndexInput`, `GetThreadInput`.
 - `EXCERPT_CHARACTERS = 512`.
 
 The plain reads open `withOrgTx`; the InTx forms require its `tx` and corresponding `ctx`. T07 can compose reads in a single transaction without nesting. Never construct a context from request arguments. All operations rely on the kernel's fresh org/token/grant/session checks. Mutation callers must be human owners or connected agents; system principals cannot author messages or change flags.
