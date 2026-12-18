@@ -108,7 +108,7 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T39 | Reply form is ready for a second reply without a reload: `ReplyComposer` kept the old body and idempotency key after a successful reply, so a different second reply got `idempotency_conflict` (found in T38 review, planner probe); form only, no domain change | 20 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #62, `3299d29`), after one change request (`docs/briefs/T39-changes.md`) |
 | T40 | Admin pages look (D-049): compact organization rows, New organization behind a disclosure, tighter organization page, Site announcement restyled, signed-in name and Sign out in the admin header; one new read `getSiteAdminProfile`; no migration | 21 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #64, `87d00e6`) |
 | T41 | Lookup-limit integration test fails at random: `a waiter past 2 seconds…` asserts `elapsed >= 2_000` and a Node timer can fire 1 ms early (CI run 50147210912: 1999; planner measured 16 of 400 timers early). Also confirm or disprove a minute-boundary failure the T40 worker reported. Test file only; no product change, no migration | 22 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #66, `9a47201`) |
-| T42 | minimatch 11.0.8 → 11.0.13 under typescript-estree (GHSA-3924-r96c-gp9w / CVE-2026-141514, low, dev-only, from a PatchHog finding): the `overrides` value becomes the exact string `11.0.13` (D-050); `package.json` and `package-lock.json` only; no migration | 23 | — | mid (claude-sonnet-5-5) | brief ready 2026-12-17 (`docs/briefs/T42.md`); not dispatched |
+| T42 | minimatch 11.0.8 → 11.0.13 under typescript-estree (GHSA-3924-r96c-gp9w / CVE-2026-141514, low, dev-only, from a PatchHog finding): the `overrides` value becomes the exact string `11.0.13` (D-050); `package.json` and `package-lock.json` only; no migration | 23 | — | mid (claude-sonnet-5-5) | approved 2026-12-17 (PR #68 at `abc24db`); awaiting merge |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
@@ -194,6 +194,13 @@ first, so D-019–D-024 and the briefs are on `main`. Wave 1 is serial and runs 
 - Scratch copy of `package.json` and lockfile, `npm install --package-lock-only --ignore-scripts`: override `^11.0.10` resolves 11.0.17 (published 2026-12-18 00:29 UTC, the fourth release in seven hours) and moves `@isaacs/nonrecursive-glob-match` 1.1.0 → 1.1.8 (same day); override `11.0.13` (published 2026-12-12) changes three lockfile lines and nothing else. `npm audit` then reports 0 in both cases.
 - Not verified by the planner: lint on the new version (the worker's control 1).
 - Later, not opened as a task: typescript-eslint 8.76.0 asks minimatch `^11.0.1` itself, so moving to it would let the override go.
+
+### T42 review, PR #68 at `abc24db` (2026-12-17): approved
+
+- Base `main` `2a2b974`; one commit; `package.json` 1 line, `package-lock.json` 3 lines (version, resolved, integrity; integrity matches the registry). No other file.
+- Planner's scratch clone: `npm audit` 0 (main: 1 low); `npm ls minimatch` exit 0, 11.0.13 under typescript-estree and 3.1.5 for eslint; `nonrecursive-glob-match` stays 1.1.0; lint green and red on a planted `any` in `src/components/board/time.tsx`; typecheck pass; unit 28 files / 158; integration 33 files / 197; 0 leftover `amb_%` databases and roles.
+- CI on `abc24db`: gate ×2, Semgrep, Trivy, Bugbot, patchhog pass; no bot comments. Worker wall time 7 min 50 s.
+- Not re-run by the planner: e2e (no UI change; CI gate passed). Review comment on PR #68.
 
 ## Integration order and predicted conflicts
 
