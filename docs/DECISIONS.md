@@ -782,12 +782,13 @@ the user id from the principal, never from an argument. No behaviour change, no 
   the shared editor and revision list.
 - Implemented by T40.
 
-## D-050 — Dependency fixes take a release at least a day old, pinned exactly while upstream is churning (2026-12-17, planner, from a PatchHog finding)
+## D-050 — Dependency fixes take a release at least a day old, pinned exactly when a newer one exists (2026-12-17, planner, from a PatchHog finding)
 
 - **Rule:** when a security fix means choosing a new version of a dependency, take the newest
-  fixed release that has been published for more than a day. If the package has published several
-  releases in the last day, write the override as an exact version, not a range: npm resolves a
-  range to the newest match at install time.
+  fixed release that has been published for more than a day. If any release newer than the chosen
+  one would match a range, write the override as an exact version, not a range: npm resolves a
+  range to the newest match at install time, so one fresh release is enough to defeat the rule.
+  A range is acceptable only when the chosen release is also the newest one.
 - **Why:** a release a few hours old has had no time to be reported as broken or compromised, and
   a low-severity dev-only finding does not justify that risk.
 - **First use:** T42. minimatch under `@typescript-eslint/typescript-estree` goes 11.0.8 → 11.0.13
