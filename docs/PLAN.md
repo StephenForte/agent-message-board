@@ -107,7 +107,8 @@ rule in D-017), `.env.example` (append keys), `src/app/admin/layout.tsx` nav (T0
 | T38 | Denser thread rows and thread header; Urgent and Pinned sections only when non-empty (D-048); UI only | 19 | T37 | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #60, `84692b6`) |
 | T39 | Reply form is ready for a second reply without a reload: `ReplyComposer` kept the old body and idempotency key after a successful reply, so a different second reply got `idempotency_conflict` (found in T38 review, planner probe); form only, no domain change | 20 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #62, `3299d29`), after one change request (`docs/briefs/T39-changes.md`) |
 | T40 | Admin pages look (D-049): compact organization rows, New organization behind a disclosure, tighter organization page, Site announcement restyled, signed-in name and Sign out in the admin header; one new read `getSiteAdminProfile`; no migration | 21 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #64, `87d00e6`) |
-| T41 | Lookup-limit integration test fails at random: `a waiter past 2 seconds…` asserts `elapsed >= 2_000` and a Node timer can fire 1 ms early (CI run 50147210912: 1999; planner measured 16 of 400 timers early). Also confirm or disprove a minute-boundary failure the T40 worker reported. Test file only; no product change, no migration | 22 | — | mid (claude-sonnet-5-5) | approved 2026-12-17 (PR #66 at `6b1b66f`); awaiting merge |
+| T41 | Lookup-limit integration test fails at random: `a waiter past 2 seconds…` asserts `elapsed >= 2_000` and a Node timer can fire 1 ms early (CI run 50147210912: 1999; planner measured 16 of 400 timers early). Also confirm or disprove a minute-boundary failure the T40 worker reported. Test file only; no product change, no migration | 22 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #66, `9a47201`) |
+| T42 | minimatch 11.0.8 → 11.0.13 under typescript-estree (GHSA-3924-r96c-gp9w / CVE-2026-141514, low, dev-only, from a PatchHog finding): the `overrides` value becomes the exact string `11.0.13` (D-050); `package.json` and `package-lock.json` only; no migration | 23 | — | mid (claude-sonnet-5-5) | merged 2026-12-17 (PR #68, `3a57b0f`) |
 
 Wave 2 runs five tasks in parallel in one repo: each parallel worker needs its own clone
 (the brief names it and its teardown). Wave 2 clones: `/Users/stephenforte/amb-T03`, `amb-T04`, `amb-T05`,
@@ -186,6 +187,21 @@ first, so D-019–D-024 and the briefs are on `main`. Wave 1 is serial and runs 
 - CI on `6b1b66f`: gate ×2, Semgrep, Trivy, Bugbot pass, no bot comments; patchhog ENOSPC (not required).
 - Not verified: many Linux CI runs. Review comment on PR #66.
 
+### T42 planner check before dispatch (2026-12-17, main `2a2b974`)
+
+- `npm audit`: one finding, minimatch low, range 11.0.6–11.0.9, GHSA-3924-r96c-gp9w. One affected lockfile entry: `node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch` 11.0.8, `dev: true`, put there by T25's override `^11.0.1` (typescript-estree 8.72.2 itself asks `^10.2.2`). Only lint loads it.
+- The scanner's suggested `npm install minimatch@11.0.10` is not used: it adds a top-level direct dependency where eslint expects 3.1.5.
+- Scratch copy of `package.json` and lockfile, `npm install --package-lock-only --ignore-scripts`: override `^11.0.10` resolves 11.0.17 (published 2026-12-18 00:29 UTC, the fourth release in seven hours) and moves `@isaacs/nonrecursive-glob-match` 1.1.0 → 1.1.8 (same day); override `11.0.13` (published 2026-12-12) changes three lockfile lines and nothing else. `npm audit` then reports 0 in both cases.
+- Not verified by the planner: lint on the new version (the worker's control 1).
+- Later, not opened as a task: typescript-eslint 8.76.0 asks minimatch `^11.0.1` itself, so moving to it would let the override go.
+
+### T42 review, PR #68 at `abc24db` (2026-12-17): approved
+
+- Base `main` `2a2b974`; one commit; `package.json` 1 line, `package-lock.json` 3 lines (version, resolved, integrity; integrity matches the registry). No other file.
+- Planner's scratch clone: `npm audit` 0 (main: 1 low); `npm ls minimatch` exit 0, 11.0.13 under typescript-estree and 3.1.5 for eslint; `nonrecursive-glob-match` stays 1.1.0; lint green and red on a planted `any` in `src/components/board/time.tsx`; typecheck pass; unit 28 files / 158; integration 33 files / 197; 0 leftover `amb_%` databases and roles.
+- CI on `abc24db`: gate ×2, Semgrep, Trivy, Bugbot, patchhog pass; no bot comments. Worker wall time 7 min 50 s.
+- Not re-run by the planner: e2e (no UI change; CI gate passed). Review comment on PR #68.
+
 ## Integration order and predicted conflicts
 
 1. T01 → T02 (serial, wave 1).
@@ -213,6 +229,7 @@ first, so D-019–D-024 and the briefs are on `main`. Wave 1 is serial and runs 
 20. Wave 20: T39 alone, clone `/Users/stephenforte/amb-T39`. Files: `ReplyComposer` in `src/app/(app)/projects/[slug]/composer.tsx`, additive at the `<ReplyComposer>` element in `threads/[rootId]/page.tsx`, `tests/e2e/board/**` (removes the reload workaround at board.spec.ts 78–79). No migration, no decision id. No predicted conflicts.
 21. Wave 21: T40 alone, clone `/Users/stephenforte/amb-T40`. Files: `src/app/admin/**` (not the actions), `src/components/board/admin-shell.tsx`, classes only in `src/app/(app)/settings/{editor,history}.tsx`, one added export in `src/domain/organizations/index.ts`, admin e2e and screenshots, four lines in `tests/e2e/auth.spec.ts`. No migration. No predicted conflicts.
 22. Wave 22: T41 alone, clone `/Users/stephenforte/amb-T41`. File: `tests/integration/credentials/lookup-limit.test.ts` only. No migration, no decision id. No predicted conflicts.
+23. Wave 23: T42 alone, clone `/Users/stephenforte/amb-T42`. Files: `package.json` (one `overrides` value), `package-lock.json` (three lines). No migration. Lockfile is the only conflict risk (D-017 rule); nothing else is in flight.
 6. Wave 5: T17 first and alone (Postgres 18, D-031). The operator created Render resources by hand (`Cloud BBS`, `cloud-bbs-db`, Postgres 18) rather than from the Blueprint; their env vars, pre-deploy migrate, build command, health check and CI-gated auto-deploy are set in the dashboard. T15 starts after the staging deploy is healthy.
 
 ## Verification log

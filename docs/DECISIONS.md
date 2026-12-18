@@ -781,3 +781,19 @@ the user id from the principal, never from an argument. No behaviour change, no 
 - Planner assumption, not confirmed by the operator: the settings pages may change style through
   the shared editor and revision list.
 - Implemented by T40.
+
+## D-050 — Dependency fixes take a release at least a day old, pinned exactly when a newer one exists (2026-12-17, planner, from a PatchHog finding)
+
+- **Rule:** when a security fix means choosing a new version of a dependency, take the newest
+  fixed release that has been published for more than a day. If any release newer than the chosen
+  one would match a range, write the override as an exact version, not a range: npm resolves a
+  range to the newest match at install time, so one fresh release is enough to defeat the rule.
+  A range is acceptable only when the chosen release is also the newest one.
+- **Why:** a release a few hours old has had no time to be reported as broken or compromised, and
+  a low-severity dev-only finding does not justify that risk.
+- **First use:** T42. minimatch under `@typescript-eslint/typescript-estree` goes 11.0.8 → 11.0.13
+  (GHSA-3924-r96c-gp9w, range 11.0.6–11.0.9). 11.0.14–11.0.17 were published within seven hours
+  on 2026-12-17/18. This narrows D-040, which used caret ranges; D-040 otherwise stands.
+- **Revisit:** an exact pin does not pick up later fixes. Loosen it, or drop the override by moving
+  typescript-eslint to a version that asks for minimatch 11 itself (8.76.0 does), in a later task.
+- Planner assumption, not confirmed by the operator: one day is the threshold.
